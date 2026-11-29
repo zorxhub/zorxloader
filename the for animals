@@ -1,5 +1,5 @@
 -- ============================================
--- ZorxHUB - FULL FINAL (Anti-Lag + Instant Smash + True Stop)
+-- ZorxHUB - FINAL FIX TOTAL (Anti-Crash + Auto-Scan)
 -- ============================================
 
 local Players            = game:GetService("Players")
@@ -9,39 +9,60 @@ local UserInputService   = game:GetService("UserInputService")
 local RunService         = game:GetService("RunService")
 local GuiService         = game:GetService("GuiService")
 local Lighting           = game:GetService("Lighting")
-local ContentProvider    = game:GetService("ContentProvider")
-local Workspace          = game:GetService("Workspace")
 local LocalPlayer        = Players.LocalPlayer
 
--- Anti "Gameplay Paused"
-pcall(function()
-    GuiService:SetGameplayPausedNotificationEnabled(false)
-end)
+pcall(function() GuiService:SetGameplayPausedNotificationEnabled(false) end)
 
--- Bersihkan UI lama
 local pg = LocalPlayer:WaitForChild("PlayerGui")
 for _, n in ipairs({"ZorxHUB", "MainHubUI", "SmashSpamUI"}) do
     local o = pg:FindFirstChild(n)
     if o then o:Destroy() end
 end
 
--- ========== REMOTES ==========
-local Remotes      = ReplicatedStorage:WaitForChild("Remotes")
-local PetAction    = Remotes:WaitForChild("PetAction")
-local SmashReady   = Remotes:WaitForChild("SmashReady")
-local HideHold     = Remotes:WaitForChild("HideHold")
-local RequestThrow = Remotes:WaitForChild("RequestThrow")
-local ResolveThrow = Remotes:WaitForChild("ResolveThrow")
-local LandThrow    = Remotes:WaitForChild("LandThrow")
-local HatchDone    = Remotes:WaitForChild("HatchDone") -- TIDAK DIPAKAI
-local TrainBump    = Remotes:WaitForChild("TrainBump")
-local WheelAction  = Remotes:WaitForChild("WheelAction")
+-- ========== REMOTES (SAFE-WAIT + AUTO-SCAN) ==========
+local Remotes = ReplicatedStorage:FindFirstChild("Remotes") or ReplicatedStorage:WaitForChild("Remotes", 5)
 
-local EQUIP_INTERVAL = 1
+local function getRemote(name)
+    if not Remotes then return nil end
+    return Remotes:FindFirstChild(name)
+end
 
--- ========== ANTI-LAG MAP (Render Instan + Ringan) ==========
+local PetAction    = getRemote("PetAction")
+local SmashReady   = getRemote("SmashReady")
+local HideHold     = getRemote("HideHold")
+local RequestThrow = getRemote("RequestThrow")
+local ResolveThrow = getRemote("ResolveThrow")
+local LandThrow    = getRemote("LandThrow")
+local TrainBump    = getRemote("TrainBump")
+local WheelAction  = getRemote("WheelAction")
+
+-- Auto-scan cadangan kalau remote nggak ketemu
+if not SmashReady then
+    for _, v in ipairs(Remotes:GetChildren()) do
+        if v.Name:lower():find("smash") then SmashReady = v break end
+    end
+end
+if not RequestThrow then
+    for _, v in ipairs(Remotes:GetChildren()) do
+        if v.Name:lower():find("throw") and v.Name:lower():find("req") then RequestThrow = v break end
+    end
+end
+
+-- Safe Call (Anti "attempt to call a nil value")
+local function callRemote(remote, ...)
+    if not remote then return end
+    local ok, err = pcall(function()
+        if remote:IsA("RemoteEvent") then
+            remote:FireServer(...)
+        elseif remote:IsA("RemoteFunction") then
+            task.spawn(function() remote:InvokeServer(...) end)
+        end
+    end)
+    if not ok then warn("[Zorx] Remote error:", remote.Name, err) end
+end
+
+-- ========== OPTIMASI MAP (Anti-Lag) ==========
 local function OptimizeMap()
-    -- 1) Lighting
     pcall(function()
         Lighting.GlobalShadows = false
         Lighting.FogEnd = 100000
@@ -49,73 +70,29 @@ local function OptimizeMap()
         Lighting.Brightness = 1
         Lighting.EnvironmentDiffuseScale = 0
         Lighting.EnvironmentSpecularScale = 0
-        Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
         Lighting.ClockTime = 12
-        Lighting.GeographicLatitude = 0
     end)
-
-    -- 2) Hapus post-effect berat
     for _, obj in ipairs(Lighting:GetChildren()) do
-        if obj:IsA("PostEffect") or obj:IsA("Atmosphere")
-        or obj:IsA("Sky") or obj:IsA("BloomEffect")
-        or obj:IsA("BlurEffect") or obj:IsA("ColorCorrectionEffect")
-        or obj:IsA("SunRaysEffect") then
+        if obj:IsA("PostEffect") or obj:IsA("Atmosphere") or obj:IsA("Sky") then
             pcall(function() obj:Destroy() end)
         end
     end
-
-    -- 3) Ringankan part di workspace
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("ParticleEmitter") or obj:IsA("Trail")
-        or obj:IsA("Beam") or obj:IsA("Smoke")
-        or obj:IsA("Fire") or obj:IsA("Sparkles") then
+    for _, obj in ipairs(game.Workspace:GetDescendants()) do
+        if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Smoke") or obj:IsA("Fire") then
             pcall(function() obj.Enabled = false; obj:Destroy() end)
         end
-
         if obj:IsA("BasePart") then
-            pcall(function()
-                obj.CastShadow = false
-                obj.Material = Enum.Material.SmoothPlastic
-                local d = obj:FindFirstChildOfClass("Decal")
-                if d then d:Destroy() end
-                local t = obj:FindFirstChildOfClass("Texture")
-                if t then t:Destroy() end
-            end)
-        end
-
-        if obj:IsA("Decal") or obj:IsA("Texture") then
-            pcall(function() obj:Destroy() end)
+            pcall(function() obj.CastShadow = false end)
         end
     end
-
-    -- 4) FPS cap
     pcall(function() setfpscap(240) end)
-
-    -- 5) Preload asset karakter biar render instan
-    task.spawn(function()
-        local char = LocalPlayer.Character
-        if char then
-            pcall(function()
-                ContentProvider:PreloadAsync(char:GetDescendants())
-            end)
-        end
-    end)
 end
-
 OptimizeMap()
 
--- ========== PALET ==========
-local C_BG      = Color3.fromRGB(24, 24, 28)
-local C_ROW     = Color3.fromRGB(32, 32, 38)
-local C_ROW_HOV = Color3.fromRGB(40, 40, 48)
-local C_BORDER  = Color3.fromRGB(55, 55, 65)
-local C_TEXT    = Color3.fromRGB(235, 235, 240)
-local C_SUB     = Color3.fromRGB(140, 140, 150)
-local C_ACCENT  = Color3.fromRGB(0, 170, 255)
-local C_ON      = Color3.fromRGB(0, 200, 120)
-local C_OFF     = Color3.fromRGB(60, 60, 68)
+-- ========== PALET & UI SETUP ==========
+local C_BG, C_ROW, C_BORDER, C_TEXT, C_SUB = Color3.fromRGB(24,24,28), Color3.fromRGB(32,32,38), Color3.fromRGB(55,55,65), Color3.fromRGB(235,235,240), Color3.fromRGB(140,140,150)
+local C_ACCENT, C_ON, C_OFF = Color3.fromRGB(0,170,255), Color3.fromRGB(0,200,120), Color3.fromRGB(60,60,68)
 
--- ========== ROOT UI ==========
 local gui = Instance.new("ScreenGui")
 gui.Name = "ZorxHUB"
 gui.ResetOnSpawn = false
@@ -123,9 +100,7 @@ gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999
 gui.Parent = pg
 
-local WIDTH = 260
-local FULL_H = 370
-
+local WIDTH, FULL_H = 260, 370
 local frame = Instance.new("Frame")
 frame.Name = "Main"
 frame.Size = UDim2.new(0, WIDTH, 0, FULL_H)
@@ -136,564 +111,207 @@ frame.Active = true
 frame.ClipsDescendants = true
 frame.Parent = gui
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+local stroke = Instance.new("UIStroke", frame); stroke.Color = C_BORDER
 
-local stroke = Instance.new("UIStroke")
-stroke.Color = C_BORDER
-stroke.Thickness = 1
-stroke.Parent = frame
+local titleBar = Instance.new("Frame", frame)
+titleBar.Size = UDim2.new(1, 0, 0, 36); titleBar.BackgroundTransparency = 1
+local title = Instance.new("TextLabel", titleBar)
+title.Size = UDim2.new(1, -60, 1, 0); title.Position = UDim2.new(0, 28, 0, 0)
+title.BackgroundTransparency = 1; title.Text = "ZorxHUB (FIX TOTAL)"; title.TextColor3 = C_TEXT
+title.Font = Enum.Font.Gotham; title.TextSize = 13; title.TextXAlignment = Enum.TextXAlignment.Left
 
--- ========== TITLE BAR ==========
-local titleBar = Instance.new("Frame")
-titleBar.Name = "TitleBar"
-titleBar.Size = UDim2.new(1, 0, 0, 36)
-titleBar.BackgroundTransparency = 1
-titleBar.Parent = frame
-
-local dot = Instance.new("Frame")
-dot.Size = UDim2.new(0, 8, 0, 8)
-dot.Position = UDim2.new(0, 14, 0.5, -4)
-dot.BackgroundColor3 = C_ACCENT
-dot.BorderSizePixel = 0
-dot.Active = false
-dot.Parent = titleBar
-Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -60, 1, 0)
-title.Position = UDim2.new(0, 28, 0, 0)
-title.BackgroundTransparency = 1
-title.Text = "ZorxHUB"
-title.TextColor3 = C_TEXT
-title.Font = Enum.Font.Gotham
-title.TextSize = 13
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Active = false
-title.Parent = titleBar
-
-local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.new(0, 26, 0, 26)
-minBtn.Position = UDim2.new(1, -32, 0.5, -13)
-minBtn.BackgroundColor3 = C_OFF
-minBtn.BorderSizePixel = 0
-minBtn.Text = "–"
-minBtn.TextColor3 = C_TEXT
-minBtn.Font = Enum.Font.Gotham
-minBtn.TextSize = 16
-minBtn.AutoButtonColor = false
-minBtn.Parent = titleBar
+local minBtn = Instance.new("TextButton", titleBar)
+minBtn.Size = UDim2.new(0, 26, 0, 26); minBtn.Position = UDim2.new(1, -32, 0.5, -13)
+minBtn.BackgroundColor3 = C_OFF; minBtn.Text = "–"; minBtn.TextColor3 = C_TEXT; minBtn.Font = Enum.Font.Gotham
 Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
 
-local sep = Instance.new("Frame")
-sep.Size = UDim2.new(1, -24, 0, 1)
-sep.Position = UDim2.new(0, 12, 0, 36)
-sep.BackgroundColor3 = C_BORDER
-sep.BorderSizePixel = 0
-sep.Active = false
-sep.Parent = frame
+local statusBar = Instance.new("Frame", frame)
+statusBar.Size = UDim2.new(1, -24, 0, 26); statusBar.Position = UDim2.new(0, 12, 0, 334)
+statusBar.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+Instance.new("UICorner", statusBar).CornerRadius = UDim.new(0, 5)
+local statusLbl = Instance.new("TextLabel", statusBar)
+statusLbl.Size = UDim2.new(1, -26, 1, 0); statusLbl.Position = UDim2.new(0, 10, 0, 0)
+statusLbl.BackgroundTransparency = 1; statusLbl.Text = "Ready"; statusLbl.TextColor3 = C_SUB
+statusLbl.Font = Enum.Font.Gotham; statusLbl.TextSize = 11; statusLbl.TextXAlignment = Enum.TextXAlignment.Left
 
--- ========== HELPER ==========
-local function noInteract(obj)
-    obj.Active = false
-    if obj:IsA("GuiObject") then obj.Interactable = false end
-end
+local function setStatus(txt, col) statusLbl.Text = txt; statusLbl.TextColor3 = col or C_SUB end
 
-local function makeToggle(y, icon, label, sub)
-    local row = Instance.new("TextButton")
-    row.Name = label:gsub("%s+", "")
-    row.Size = UDim2.new(1, -24, 0, 52)
-    row.Position = UDim2.new(0, 12, 0, y)
-    row.BackgroundColor3 = C_ROW
-    row.BorderSizePixel = 0
-    row.AutoButtonColor = false
-    row.Text = ""
-    row.Active = true
-    row.Selectable = true
-    row.Parent = frame
+local function makeToggle(y, icon, label)
+    local row = Instance.new("TextButton", frame)
+    row.Size = UDim2.new(1, -24, 0, 52); row.Position = UDim2.new(0, 12, 0, y)
+    row.BackgroundColor3 = C_ROW; row.Text = ""; row.AutoButtonColor = false
     Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-
-    local rowStroke = Instance.new("UIStroke")
-    rowStroke.Color = C_BORDER
-    rowStroke.Thickness = 1
-    rowStroke.Parent = row
-
-    local iconLbl = Instance.new("TextLabel")
-    iconLbl.Size = UDim2.new(0, 32, 0, 32)
-    iconLbl.Position = UDim2.new(0, 10, 0.5, -16)
-    iconLbl.BackgroundColor3 = C_OFF
-    iconLbl.BorderSizePixel = 0
-    iconLbl.Text = icon
-    iconLbl.TextColor3 = C_TEXT
-    iconLbl.Font = Enum.Font.Gotham
-    iconLbl.TextSize = 14
-    iconLbl.Parent = row
+    Instance.new("UIStroke", row).Color = C_BORDER
+    
+    local iconLbl = Instance.new("TextLabel", row)
+    iconLbl.Size = UDim2.new(0, 32, 0, 32); iconLbl.Position = UDim2.new(0, 10, 0.5, -16)
+    iconLbl.BackgroundColor3 = C_OFF; iconLbl.Text = icon; iconLbl.TextColor3 = C_TEXT
     Instance.new("UICorner", iconLbl).CornerRadius = UDim.new(0, 5)
-    noInteract(iconLbl)
-
-    local nameLbl = Instance.new("TextLabel")
-    nameLbl.Size = UDim2.new(1, -140, 0, 18)
-    nameLbl.Position = UDim2.new(0, 52, 0, 9)
-    nameLbl.BackgroundTransparency = 1
-    nameLbl.Text = label
-    nameLbl.TextColor3 = C_TEXT
-    nameLbl.Font = Enum.Font.Gotham
-    nameLbl.TextSize = 12
-    nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-    nameLbl.Parent = row
-    noInteract(nameLbl)
-
-    local subLbl = Instance.new("TextLabel")
-    subLbl.Size = UDim2.new(1, -140, 0, 14)
-    subLbl.Position = UDim2.new(0, 52, 0, 28)
-    subLbl.BackgroundTransparency = 1
-    subLbl.Text = sub
-    subLbl.TextColor3 = C_SUB
-    subLbl.Font = Enum.Font.Gotham
-    subLbl.TextSize = 10
-    subLbl.TextXAlignment = Enum.TextXAlignment.Left
-    subLbl.Parent = row
-    noInteract(subLbl)
-
-    local track = Instance.new("Frame")
-    track.Size = UDim2.new(0, 34, 0, 18)
-    track.Position = UDim2.new(1, -46, 0.5, -9)
+    
+    local nameLbl = Instance.new("TextLabel", row)
+    nameLbl.Size = UDim2.new(1, -140, 0, 18); nameLbl.Position = UDim2.new(0, 52, 0, 9)
+    nameLbl.BackgroundTransparency = 1; nameLbl.Text = label; nameLbl.TextColor3 = C_TEXT
+    nameLbl.Font = Enum.Font.Gotham; nameLbl.TextSize = 12; nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+    
+    local subLbl = Instance.new("TextLabel", row)
+    subLbl.Size = UDim2.new(1, -140, 0, 14); subLbl.Position = UDim2.new(0, 52, 0, 28)
+    subLbl.BackgroundTransparency = 1; subLbl.Text = "OFF"; subLbl.TextColor3 = C_SUB
+    subLbl.Font = Enum.Font.Gotham; subLbl.TextSize = 10; subLbl.TextXAlignment = Enum.TextXAlignment.Left
+    
+    local track = Instance.new("Frame", row)
+    track.Size = UDim2.new(0, 34, 0, 18); track.Position = UDim2.new(1, -46, 0.5, -9)
     track.BackgroundColor3 = C_OFF
-    track.BorderSizePixel = 0
-    track.Parent = row
     Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
-    noInteract(track)
-
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.new(0, 14, 0, 14)
-    knob.Position = UDim2.new(0, 2, 0.5, -7)
+    
+    local knob = Instance.new("Frame", track)
+    knob.Size = UDim2.new(0, 14, 0, 14); knob.Position = UDim2.new(0, 2, 0.5, -7)
     knob.BackgroundColor3 = Color3.fromRGB(220, 220, 225)
-    knob.BorderSizePixel = 0
-    knob.Parent = track
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-    noInteract(knob)
 
     local state = { on = false }
     state.set = function(on)
         state.on = on
-        TweenService:Create(track, TweenInfo.new(0.2), {
-            BackgroundColor3 = on and C_ON or C_OFF
-        }):Play()
-        TweenService:Create(knob, TweenInfo.new(0.2), {
-            Position = on and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
-        }):Play()
-        subLbl.Text = on and "ON" or "OFF"
-        subLbl.TextColor3 = on and C_ON or C_SUB
+        TweenService:Create(track, TweenInfo.new(0.2), {BackgroundColor3 = on and C_ON or C_OFF}):Play()
+        TweenService:Create(knob, TweenInfo.new(0.2), {Position = on and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)}):Play()
+        subLbl.Text = on and "ON" or "OFF"; subLbl.TextColor3 = on and C_ON or C_SUB
     end
-
-    row.MouseEnter:Connect(function()
-        TweenService:Create(row, TweenInfo.new(0.15), {BackgroundColor3 = C_ROW_HOV}):Play()
-    end)
-    row.MouseLeave:Connect(function()
-        TweenService:Create(row, TweenInfo.new(0.15), {BackgroundColor3 = C_ROW}):Play()
-    end)
-
     state._row = row
     return state
 end
 
--- ========== STATUS BAR ==========
-local statusBar = Instance.new("Frame")
-statusBar.Size = UDim2.new(1, -24, 0, 26)
-statusBar.Position = UDim2.new(0, 12, 0, 334)
-statusBar.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-statusBar.BorderSizePixel = 0
-statusBar.Active = false
-statusBar.Parent = frame
-Instance.new("UICorner", statusBar).CornerRadius = UDim.new(0, 5)
+local t1 = makeToggle(46, "🐾", "Auto Best Pet")
+local t2 = makeToggle(104, "💥", "Smash Spam")
+local t3 = makeToggle(162, "💰", "Auto Sell All")
+local t4 = makeToggle(220, "✨", "Auto Bonus X2")
+local t5 = makeToggle(278, "🎡", "Auto Spin Wheel")
 
-local statusDot = Instance.new("Frame")
-statusDot.Size = UDim2.new(0, 6, 0, 6)
-statusDot.Position = UDim2.new(0, 10, 0.5, -3)
-statusDot.BackgroundColor3 = C_SUB
-statusDot.BorderSizePixel = 0
-statusDot.Active = false
-statusDot.Parent = statusBar
-Instance.new("UICorner", statusDot).CornerRadius = UDim.new(1, 0)
-
-local statusLbl = Instance.new("TextLabel")
-statusLbl.Size = UDim2.new(1, -26, 1, 0)
-statusLbl.Position = UDim2.new(0, 22, 0, 0)
-statusLbl.BackgroundTransparency = 1
-statusLbl.Text = "Ready"
-statusLbl.TextColor3 = C_SUB
-statusLbl.Font = Enum.Font.Gotham
-statusLbl.TextSize = 11
-statusLbl.TextXAlignment = Enum.TextXAlignment.Left
-statusLbl.Active = false
-statusLbl.Parent = statusBar
-
-local function setStatus(text, color)
-    statusLbl.Text = text
-    statusDot.BackgroundColor3 = color or C_SUB
+-- ========== ANIMATION & CHARACTER RESTORE ==========
+local function killAnims()
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        local anim = char:FindFirstChild("Animate")
+        if anim then anim.Disabled = true end
+        local animator = hum:FindFirstChildOfClass("Animator")
+        if animator then
+            for _, track in ipairs(animator:GetPlayingAnimationTracks()) do track:Stop(0) end
+        end
+    end
 end
 
--- ========== TOGGLES ==========
-local t1 = makeToggle(46,  "🐾", "Auto Best Pet",   "OFF")
-local t2 = makeToggle(104, "💥", "Smash Spam",      "OFF")
-local t3 = makeToggle(162, "💰", "Auto Sell All",   "OFF")
-local t4 = makeToggle(220, "✨", "Auto Bonus X2",   "OFF")
-local t5 = makeToggle(278, "🎡", "Auto Spin Wheel", "OFF")
-
--- ========== ANIMATION / CHARACTER HELPERS ==========
-
-local function killAllAnimations()
+local function restoreChar()
     local char = LocalPlayer.Character
     if not char then return end
     local hum = char:FindFirstChildOfClass("Humanoid")
     if not hum then return end
-    local animate = char:FindFirstChild("Animate")
-    if animate then pcall(function() animate.Disabled = true end) end
-    local animator = hum:FindFirstChildOfClass("Animator")
-    if animator then
-        for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-            pcall(function() track:Stop(0) end)
-        end
-    end
+    for _, p in ipairs(char:GetDescendants()) do if p:IsA("BasePart") then p.Anchored = false end end
+    hum.PlatformStand = false; hum.Sit = false
+    hum:ChangeState(Enum.HumanoidStateType.Running)
+    hum.WalkSpeed = 16; hum.JumpPower = 50
+    local anim = char:FindFirstChild("Animate")
+    if anim then anim.Disabled = false end
 end
 
-local function fullRestoreCharacter()
-    local char = LocalPlayer.Character
-    if not char then return end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if not hum then return end
-
-    if root then
-        pcall(function() root.Anchored = false end)
-        pcall(function() root.CanCollide = true end)
-    end
-    for _, part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") then
-            pcall(function() part.Anchored = false end)
-        end
-    end
-
-    pcall(function()
-        hum.PlatformStand = false
-        hum.Sit = false
-        hum:ChangeState(Enum.HumanoidStateType.Running)
-        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
-        hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
-        hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
-        hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
-    end)
-
-    pcall(function()
-        hum.WalkSpeed = 16
-        hum.JumpPower = 50
-        hum.JumpHeight = 7.2
-    end)
-
-    local animate = char:FindFirstChild("Animate")
-    if animate then
-        pcall(function() animate.Disabled = false end)
-    end
-
-    local animator = hum:FindFirstChildOfClass("Animator")
-    if animator then
-        for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-            pcall(function() track:Stop(0) end)
-        end
-        pcall(function()
-            local a = Instance.new("Animation")
-            a.AnimationId = "rbxassetid://507766666"
-            local tr = animator:LoadAnimation(a)
-            tr:Play(0.2)
-        end)
-    end
-end
-
-LocalPlayer.CharacterAdded:Connect(function(char)
-    task.wait(0.5)
-    local animate = char:FindFirstChild("Animate")
-    if animate and animate.Disabled then animate.Disabled = false end
-end)
-
--- ========== AUTO EQUIP BEST ==========
-local isEquipping = false
-local equipThread
-
-local function startEquip()
-    if isEquipping then return end
-    isEquipping = true
-    t1.set(true)
-    setStatus("Auto Best Pet aktif", C_ON)
-    equipThread = task.spawn(function()
-        while isEquipping do
-            pcall(PetAction.InvokeServer, PetAction, "EquipBest")
-            task.wait(EQUIP_INTERVAL)
-        end
-    end)
-end
-
-local function stopEquip()
-    if not isEquipping then return end
-    isEquipping = false
-    if equipThread then task.cancel(equipThread); equipThread = nil end
-    t1.set(false)
-    setStatus("Auto Best Pet dimatikan", C_SUB)
-end
-
--- ========== SMASH SPAM (INSTANT + NON-BLOCKING) ==========
+-- ========== SMASH SPAM (INSTANT + SAFE-CALL) ==========
 local isSpamming = false
-local spamConnection = nil
-
-local BASE_RESOLVE = 0.9431837688792836
-local BASE_LAND    = -1.8123318357826534
-
--- Helper: remote apapun tipenya, tetap instan
-local function callRemote(remote, ...)
-    if not remote then return end
-    if remote:IsA("RemoteEvent") then
-        pcall(remote.FireServer, remote, ...)
-    else
-        -- RemoteFunction → spawn biar tidak blocking
-        task.spawn(function()
-            pcall(remote.InvokeServer, remote, ...)
-        end)
-    end
-end
-
-local function ensureAlive()
-    local char = LocalPlayer.Character
-    if not char then return false end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if not hum or not root then return false end
-    if hum.Health <= 0 then return false end
-    if root.Anchored then root.Anchored = false end
-    return true
-end
+local spamThread = nil
 
 local function startSpam()
     if isSpamming then return end
-    isSpamming = true
-    t2.set(true)
-    setStatus("Smash Spam INSTANT aktif", C_ON)
-
-    killAllAnimations()
-
-    spamConnection = RunService.PostSimulation:Connect(function()
-        if not isSpamming then return end
-        if not ensureAlive() then return end
-
-        callRemote(SmashReady)
-        callRemote(HideHold, true)
-        callRemote(RequestThrow)
-
-        local r = BASE_RESOLVE + (math.random() - 0.5) * 0.04
-        callRemote(ResolveThrow, r)
-
-        local l = BASE_LAND + (math.random() - 0.5) * 0.08
-        callRemote(LandThrow, l, {})
+    isSpamming = true; t2.set(true); setStatus("Smash aktif", C_ON)
+    killAnims()
+    
+    spamThread = task.spawn(function()
+        while isSpamming do
+            -- Panggil remote dengan aman (kalau ada)
+            callRemote(SmashReady)
+            callRemote(HideHold, true)
+            callRemote(RequestThrow)
+            callRemote(ResolveThrow, 0.9431837688792836)
+            callRemote(LandThrow, -1.8123318357826534, {})
+            
+            -- Fallback (Kalau remote nggak ada, ini mencegah error)
+            -- Lo bisa tambahin kode manual attack di sini kalau perlu
+            
+            RunService.RenderStepped:Wait() -- Ngebut tapi ga bikin freeze client
+        end
     end)
 end
 
 local function stopSpam()
     if not isSpamming then return end
     isSpamming = false
-
-    if spamConnection then
-        pcall(function() spamConnection:Disconnect() end)
-        spamConnection = nil
-    end
-
-    pcall(HideHold.FireServer, HideHold, false)
+    if spamThread then task.cancel(spamThread); spamThread = nil end
+    callRemote(HideHold, false)
     task.wait(0.05)
-    fullRestoreCharacter()
-
-    t2.set(false)
-    setStatus("Smash Spam dimatikan — normal lagi", C_SUB)
+    restoreChar()
+    t2.set(false); setStatus("Smash mati", C_SUB)
 end
 
--- ========== AUTO SELL ALL ==========
-local isSelling = false
-local sellThread = nil
-local SELL_INTERVAL = 1.5
-
-local function startSellAll()
-    if isSelling then return end
-    isSelling = true
-    t3.set(true)
-    setStatus("Auto Sell All aktif", C_ON)
-    sellThread = task.spawn(function()
-        while isSelling do
-            pcall(PetAction.InvokeServer, PetAction, "SellAll")
-            local waited = 0
-            while isSelling and waited < SELL_INTERVAL do
-                task.wait(0.1)
-                waited += 0.1
-            end
-        end
-    end)
-end
-
-local function stopSellAll()
-    if not isSelling then return end
-    isSelling = false
-    if sellThread then task.cancel(sellThread); sellThread = nil end
-    t3.set(false)
-    setStatus("Auto Sell All dimatikan", C_SUB)
-end
-
--- ========== AUTO BONUS X2 ==========
-local isBonusActive = false
-local bonusConnection = nil
-
-local function startBonus()
-    if isBonusActive then return end
-    isBonusActive = true
-    t4.set(true)
-    setStatus("Spam Bonus X2 Instan", C_ON)
-    bonusConnection = RunService.Heartbeat:Connect(function()
-        if not isBonusActive then return end
-        pcall(TrainBump.FireServer, TrainBump, "bonus")
-    end)
-end
-
-local function stopBonus()
-    if not isBonusActive then return end
-    isBonusActive = false
-    if bonusConnection then
-        bonusConnection:Disconnect()
-        bonusConnection = nil
+-- ========== FITUR LAIN ==========
+local isEquipping, isSelling, isBonus, isSpinning = false, false, false, false
+local function toggleLoop(flag, remote, arg, interval)
+    if flag == "equip" then
+        if isEquipping then isEquipping = false; t1.set(false); return end
+        isEquipping = true; t1.set(true)
+        task.spawn(function() while isEquipping do callRemote(remote, arg); task.wait(interval) end end)
+    elseif flag == "sell" then
+        if isSelling then isSelling = false; t3.set(false); return end
+        isSelling = true; t3.set(true)
+        task.spawn(function() while isSelling do callRemote(remote, arg); task.wait(interval) end end)
+    elseif flag == "spin" then
+        if isSpinning then isSpinning = false; t5.set(false); return end
+        isSpinning = true; t5.set(true)
+        task.spawn(function() while isSpinning do callRemote(remote, arg); task.wait(interval) end end)
     end
-    t4.set(false)
-    setStatus("Auto Bonus X2 dimatikan", C_SUB)
 end
 
--- ========== AUTO SPIN WHEEL ==========
-local isSpinning = false
-local spinThread = nil
-local SPIN_DELAY = 0.15
-
-local function startSpin()
-    if isSpinning then return end
-    isSpinning = true
-    t5.set(true)
-    setStatus("Auto Spin Wheel aktif", C_ON)
-    spinThread = task.spawn(function()
-        while isSpinning do
-            pcall(WheelAction.InvokeServer, WheelAction, "Spin")
-            task.wait(SPIN_DELAY)
-        end
-    end)
-end
-
-local function stopSpin()
-    if not isSpinning then return end
-    isSpinning = false
-    if spinThread then task.cancel(spinThread); spinThread = nil end
-    t5.set(false)
-    setStatus("Auto Spin Wheel dimatikan", C_SUB)
-end
-
--- ========== KLIK TOGGLE ==========
-t1._row.MouseButton1Click:Connect(function()
-    if isEquipping then stopEquip() else startEquip() end
-end)
-
-t2._row.MouseButton1Click:Connect(function()
-    if isSpamming then stopSpam() else startSpam() end
-end)
-
-t3._row.MouseButton1Click:Connect(function()
-    if isSelling then stopSellAll() else startSellAll() end
-end)
+t1._row.MouseButton1Click:Connect(function() toggleLoop("equip", PetAction, "EquipBest", 1) end)
+t3._row.MouseButton1Click:Connect(function() toggleLoop("sell", PetAction, "SellAll", 1.5) end)
+t5._row.MouseButton1Click:Connect(function() toggleLoop("spin", WheelAction, "Spin", 0.15) end)
+t2._row.MouseButton1Click:Connect(function() if isSpamming then stopSpam() else startSpam() end end)
 
 t4._row.MouseButton1Click:Connect(function()
-    if isBonusActive then stopBonus() else startBonus() end
+    isBonus = not isBonus
+    t4.set(isBonus)
+    if isBonus then
+        task.spawn(function()
+            while isBonus do
+                callRemote(TrainBump, "bonus")
+                RunService.RenderStepped:Wait()
+            end
+        end)
+    end
 end)
 
-t5._row.MouseButton1Click:Connect(function()
-    if isSpinning then stopSpin() else startSpin() end
-end)
-
--- ========== MINIMIZE ==========
+-- ========== DRAG & MINIMIZE ==========
 local minimized = false
 minBtn.MouseButton1Click:Connect(function()
     minimized = not minimized
-    if minimized then
-        TweenService:Create(frame, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
-            Size = UDim2.new(0, WIDTH, 0, 36)
-        }):Play()
-        minBtn.Text = "+"
-    else
-        TweenService:Create(frame, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
-            Size = UDim2.new(0, WIDTH, 0, FULL_H)
-        }):Play()
-        minBtn.Text = "–"
-    end
+    TweenService:Create(frame, TweenInfo.new(0.3), {Size = minimized and UDim2.new(0, WIDTH, 0, 36) or UDim2.new(0, WIDTH, 0, FULL_H)}):Play()
+    minBtn.Text = minimized and "+" or "–"
 end)
 
--- ========== DRAG ==========
-do
-    local dragging, dragStart, startPos, dragInput
-
-    local function beginDrag(input)
-        dragging = true
-        dragStart = input.Position
-        startPos = frame.Position
-        if input.UserInputType == Enum.UserInputType.Touch then
-            dragInput = input
-        end
+local dragging, dragStart, startPos
+titleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true; dragStart = input.Position; startPos = frame.Position
     end
-
-    local function updateDrag(input)
-        if not dragging then return end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
         local delta = input.Position - dragStart
-        frame.Position = UDim2.new(
-            startPos.X.Scale, startPos.X.Offset + delta.X,
-            startPos.Y.Scale, startPos.Y.Offset + delta.Y
-        )
-    end
-
-    local function endDrag()
-        dragging = false
-        dragInput = nil
-    end
-
-    titleBar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            beginDrag(input)
-        end
-    end)
-
-    titleBar.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch then
-            dragInput = input
-        end
-    end)
-
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input == dragInput
-        or input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch) then
-            updateDrag(input)
-        end
-    end)
-
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            endDrag()
-        end
-    end)
-end
-
--- ========== ANTI-HIDE ==========
-gui.AncestryChanged:Connect(function()
-    if not gui.Parent then
-        task.wait(0.1)
-        pcall(function() gui.Parent = LocalPlayer:FindFirstChild("PlayerGui") end)
+        frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
     end
 end)
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+end)
 
-setStatus("ZorxHUB siap", C_SUB)
+-- Anti Script Hilang
+gui.AncestryChanged:Connect(function()
+    if not gui.Parent then task.wait(0.1); gui.Parent = pg end
+end)
+
+setStatus("ZorxHUB Siap", C_SUB)
