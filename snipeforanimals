@@ -1,0 +1,670 @@
+-- ============================================================
+-- ZORX ULTIMATE SNIPER — FAST EDITION (FIXED)
+-- ============================================================
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local EventRsvpAsk = Remotes:WaitForChild("EventRsvpAsk")
+local HerdWatch = Remotes:WaitForChild("HerdWatch")
+local HerdShoot = Remotes:WaitForChild("HerdShoot")
+local HerdList = Remotes:WaitForChild("HerdList")
+local ShotFx = Remotes:WaitForChild("ShotFx")
+local AfkBoost = Remotes:WaitForChild("AfkBoost")
+local ZoomLearned = Remotes:WaitForChild("ZoomLearned")
+local EggAction = Remotes:WaitForChild("EggAction")
+
+for _, n in ipairs({"AutoSnipeUI","ZorxHUB","MainHubUI"}) do
+    local o = PlayerGui:FindFirstChild(n); if o then o:Destroy() end
+end
+
+-- ============================================================
+-- STATE
+-- ============================================================
+local selectedRarities = {}
+local running = false
+local animalCache = {}
+local isScanning = false
+local afkBoostActive = false
+local autoEquipBest = false
+local autoSellAll = false
+local lastEquipBest = 0
+local lastSellAll = 0
+local lastRsvp = 0
+local lastScan = 0
+local lastShoot = 0
+
+local RARITY_ORDER = {
+    "Event", "Abadi", "Mystery", "Cosmic", "Ethereal", "Divine", "Ancient", 
+    "Secret", "Mythic", "Legendary", "Epic", "Rare", "Uncommon", "Common"
+}
+
+local RARITY_COLOR = {
+    ["Common"]    = Color3.fromRGB(180,180,180), ["Uncommon"]  = Color3.fromRGB(100,220,100),
+    ["Rare"]      = Color3.fromRGB(80,140,255),  ["Epic"]      = Color3.fromRGB(180,80,255),
+    ["Legendary"] = Color3.fromRGB(255,180,50),  ["Mythic"]    = Color3.fromRGB(255,80,80),
+    ["Secret"]    = Color3.fromRGB(255,100,200), ["Ancient"]   = Color3.fromRGB(200,150,100),
+    ["Divine"]    = Color3.fromRGB(100,255,255), ["Ethereal"]  = Color3.fromRGB(200,200,255),
+    ["Cosmic"]    = Color3.fromRGB(150,100,255), ["Mystery"]   = Color3.fromRGB(150,150,255),
+    ["Abadi"]     = Color3.fromRGB(255,220,100), ["Event"]     = Color3.fromRGB(255,100,100),
+}
+
+local PRIORITY_RANK = {}
+for i, r in ipairs(RARITY_ORDER) do PRIORITY_RANK[r] = i end
+
+local INDEX_DB = {
+    ["Troll"] = "Rare", ["Anaconda"] = "Rare",
+    ["Crocodile"] = "Epic", ["PlagueDoctor"] = "Epic",
+    ["Witch"] = "Legendary", ["SwampThing"] = "Legendary",
+    ["VoidAngler"] = "Mystery",
+    ["AcidRex"] = "Ethereal", ["AlienHound"] = "Ethereal", ["FloatBeast"] = "Ethereal",
+    ["HammerRaptor"] = "Cosmic", ["NebulaRay"] = "Cosmic", ["SixArmApe"] = "Cosmic",
+    ["PlasmaDragon"] = "Event", ["BoneDragon"] = "Event", ["DemonBull"] = "Event", 
+    ["FireDemon"] = "Event", ["HoardDragon"] = "Event", ["Dragon"] = "Event", 
+    ["DragonKnight"] = "Event", ["ShadowDragon"] = "Event", ["OstrichRider"] = "Event", ["ZombieCow"] = "Event",
+}
+
+local STAGE_RARITY = {
+    [1]="Common", [2]="Common", [3]="Uncommon", [4]="Uncommon",
+    [5]="Rare", [6]="Rare", [7]="Rare", [8]="Epic",
+    [9]="Legendary", [10]="Legendary", [11]="Mythic", [12]="Mythic",
+    [13]="Secret", [14]="Secret", [15]="Ancient", [16]="Ancient",
+    [17]="Divine", [18]="Ethereal",
+}
+
+local function getTrueRarity(a)
+    if not a or not a.Name then return nil end
+    if INDEX_DB[a.Name] then return INDEX_DB[a.Name] end
+    if a.Stage and STAGE_RARITY[a.Stage] then return STAGE_RARITY[a.Stage] end
+    return nil
+end
+
+-- ============================================================
+-- FAST SHOOT (No Waiting for FX/Animations)
+-- ============================================================
+local function fastShoot(animalId, pos)
+    if not animalId then return end
+    
+    -- RSVP max 1x per second
+    if os.clock() - lastRsvp > 1.0 then
+        lastRsvp = os.clock()
+        task.spawn(function() pcall(function() EventRsvpAsk:InvokeServer() end) end)
+    end
+    
+    -- Fire shoot remote immediately, FX in parallel (non-blocking)
+    task.spawn(function()
+        pcall(function() HerdWatch:FireServer(animalId) end)
+        pcall(function() HerdShoot:FireServer(animalId) end)
+    end)
+    
+    -- FX fire terpisah, jangan block shoot
+    if pos then
+        task.spawn(function() pcall(function() ShotFx:FireServer(pos) end) end)
+    end
+end
+
+-- ============================================================
+-- SCANNER (Fast, no waiting for FX)
+-- ============================================================
+RunService.RenderStepped:Connect(function()
+    if not running then return end
+    if isScanning then return end
+    if os.clock() - lastScan < 0.05 then return end
+    
+    isScanning = true
+    lastScan = os.clock()
+    
+    local temp = {}
+    local pending = 18
+    
+    for zone = 1, 18 do
+        task.spawn(function()
+            local ok, res = pcall(function() return HerdList:InvokeServer(zone) end)
+            if ok and type(res) == "table" then
+                for _, a in ipairs(res) do
+                    if a and a.Id and a.Name then 
+                        a.Stage = zone 
+                        table.insert(temp, a)
+                    end
+                end
+            end
+            pending -= 1
+        end)
+    end
+    
+    task.spawn(function()
+        local timeout = os.clock() + 0.15
+        while pending > 0 and os.clock() < timeout do task.wait() end
+        if #temp > 0 then animalCache = temp end
+        isScanning = false
+    end)
+end)
+
+-- ============================================================
+-- SHOOTER (Fast, no FX blocking)
+-- ============================================================
+RunService.Heartbeat:Connect(function()
+    if not running then return end
+    if os.clock() - lastShoot < 0.03 then return end
+    lastShoot = os.clock()
+    
+    local hasSelected = false
+    for _ in pairs(selectedRarities) do hasSelected = true; break end
+    if not hasSelected or #animalCache == 0 then return end
+
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local myPos = hrp.Position
+
+    local candidates = {}
+    local validIndices = {}
+    
+    for i, target in ipairs(animalCache) do
+        if target and target.Id then
+            local rarity = getTrueRarity(target)
+            if rarity and selectedRarities[rarity] then
+                local tPos = Vector3.new(target.X or 0, target.Y or 0, target.Z or 0)
+                local dist = (tPos - myPos).Magnitude
+                table.insert(candidates, {
+                    idx = i, id = target.Id, pos = tPos, dist = dist,
+                    prio = PRIORITY_RANK[rarity] or 0
+                })
+                validIndices[i] = true
+            end
+        end
+    end
+
+    table.sort(candidates, function(x, y)
+        if x.prio ~= y.prio then return x.prio > y.prio end
+        return x.dist > y.dist
+    end)
+
+    -- Shoot all in one frame, no waiting
+    for _, c in ipairs(candidates) do
+        fastShoot(c.id, c.pos)
+    end
+
+    if #candidates > 0 then
+        local clean = {}
+        for i, v in ipairs(animalCache) do
+            if not validIndices[i] then table.insert(clean, v) end
+        end
+        animalCache = clean
+    end
+end)
+
+-- ============================================================
+-- FEATURES
+-- ============================================================
+task.spawn(function() while true do if running then pcall(function() ZoomLearned:FireServer() end) end task.wait(5) end end)
+task.spawn(function() while true do if afkBoostActive then pcall(function() AfkBoost:FireServer() end) end task.wait(1) end end)
+
+task.spawn(function() 
+    while true do 
+        if autoEquipBest and os.clock() - lastEquipBest > 5 then
+            lastEquipBest = os.clock()
+            pcall(function() EggAction:InvokeServer("EquipBest") end)
+            pcall(function() EggAction:FireServer("EquipBest") end)
+        end
+        task.wait(1) 
+    end 
+end)
+
+task.spawn(function() 
+    while true do 
+        if autoSellAll and os.clock() - lastSellAll > 10 then
+            lastSellAll = os.clock()
+            pcall(function() EggAction:InvokeServer("SellAll") end)
+            pcall(function() EggAction:FireServer("SellAll") end)
+        end
+        task.wait(1) 
+    end 
+end)
+
+-- ============================================================
+-- UI
+-- ============================================================
+local BG_OUTER   = Color3.fromRGB(25, 27, 32)
+local BG_CARD    = Color3.fromRGB(35, 38, 45)
+local BG_SEL     = Color3.fromRGB(60, 160, 110)
+local BG_DANGER  = Color3.fromRGB(200, 80, 80)
+local TEXT_WHITE = Color3.fromRGB(240, 240, 245)
+local TEXT_GRAY  = Color3.fromRGB(140, 140, 150)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "AutoSnipeUI"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 999
+gui.Parent = PlayerGui
+
+local WIDTH, HEIGHT = 400, 480
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, WIDTH, 0, HEIGHT)
+frame.Position = UDim2.new(0.5, -WIDTH/2, 0.5, -HEIGHT/2)
+frame.BackgroundColor3 = BG_OUTER
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.ClipsDescendants = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+local stroke = Instance.new("UIStroke", frame)
+stroke.Color = Color3.fromRGB(80, 85, 100)
+stroke.Thickness = 1.5
+
+-- HEADER
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 36)
+header.BackgroundColor3 = BG_OUTER
+header.BorderSizePixel = 0
+header.Parent = frame
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(0, 100, 1, 0)
+title.Position = UDim2.new(0, 12, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "ZorX v.Beta"
+title.TextColor3 = TEXT_WHITE
+title.Font = Enum.Font.GothamBold
+title.TextSize = 12
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = header
+
+local tabTargetBtn = Instance.new("TextButton")
+tabTargetBtn.Size = UDim2.new(0, 60, 0, 24)
+tabTargetBtn.Position = UDim2.new(0, 100, 0.5, -12)
+tabTargetBtn.BackgroundColor3 = BG_SEL
+tabTargetBtn.Text = "Target"
+tabTargetBtn.TextColor3 = TEXT_WHITE
+tabTargetBtn.Font = Enum.Font.GothamBold
+tabTargetBtn.TextSize = 10
+tabTargetBtn.Parent = header
+Instance.new("UICorner", tabTargetBtn).CornerRadius = UDim.new(0, 6)
+
+local tabSetBtn = Instance.new("TextButton")
+tabSetBtn.Size = UDim2.new(0, 60, 0, 24)
+tabSetBtn.Position = UDim2.new(0, 165, 0.5, -12)
+tabSetBtn.BackgroundColor3 = Color3.fromRGB(50, 53, 60)
+tabSetBtn.Text = "Settings"
+tabSetBtn.TextColor3 = TEXT_GRAY
+tabSetBtn.Font = Enum.Font.GothamBold
+tabSetBtn.TextSize = 10
+tabSetBtn.Parent = header
+Instance.new("UICorner", tabSetBtn).CornerRadius = UDim.new(0, 6)
+
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 24, 0, 24)
+minBtn.Position = UDim2.new(1, -32, 0.5, -12)
+minBtn.BackgroundColor3 = Color3.fromRGB(50, 53, 60)
+minBtn.Text = "–"
+minBtn.TextColor3 = TEXT_WHITE
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 14
+minBtn.Parent = header
+Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
+
+local contentContainer = Instance.new("Frame")
+contentContainer.Size = UDim2.new(1, 0, 1, -36)
+contentContainer.Position = UDim2.new(0, 0, 0, 36)
+contentContainer.BackgroundTransparency = 1
+contentContainer.Parent = frame
+
+-- TAB TARGET
+local tabTarget = Instance.new("Frame")
+tabTarget.Size = UDim2.new(1, -20, 1, -20)
+tabTarget.Position = UDim2.new(0, 10, 0, 10)
+tabTarget.BackgroundTransparency = 1
+tabTarget.Parent = contentContainer
+
+local topSniperBg = Instance.new("Frame")
+topSniperBg.Size = UDim2.new(1, 0, 0, 36)
+topSniperBg.BackgroundColor3 = BG_CARD
+topSniperBg.Parent = tabTarget
+Instance.new("UICorner", topSniperBg).CornerRadius = UDim.new(0, 6)
+
+local sniperLbl = Instance.new("TextLabel")
+sniperLbl.Size = UDim2.new(0.6, 0, 1, 0)
+sniperLbl.Position = UDim2.new(0, 12, 0, 0)
+sniperLbl.BackgroundTransparency = 1
+sniperLbl.Text = "Auto Snipe"
+sniperLbl.TextColor3 = TEXT_WHITE
+sniperLbl.Font = Enum.Font.GothamBold
+sniperLbl.TextSize = 12
+sniperLbl.TextXAlignment = Enum.TextXAlignment.Left
+sniperLbl.Parent = topSniperBg
+
+local toggleSniper = Instance.new("TextButton")
+toggleSniper.Size = UDim2.new(0, 40, 0, 20)
+toggleSniper.Position = UDim2.new(1, -52, 0.5, -10)
+toggleSniper.BackgroundColor3 = Color3.fromRGB(60, 60, 65)
+toggleSniper.Text = ""
+toggleSniper.Parent = topSniperBg
+Instance.new("UICorner", toggleSniper).CornerRadius = UDim.new(1, 0)
+
+local knobSniper = Instance.new("Frame")
+knobSniper.Size = UDim2.new(0, 16, 0, 16)
+knobSniper.Position = UDim2.new(0, 2, 0.5, -8)
+knobSniper.BackgroundColor3 = TEXT_WHITE
+knobSniper.Parent = toggleSniper
+Instance.new("UICorner", knobSniper).CornerRadius = UDim.new(1, 0)
+
+local v2Status = Instance.new("TextLabel")
+v2Status.Size = UDim2.new(0, 60, 1, 0)
+v2Status.Position = UDim2.new(0.5, 0, 0, 0)
+v2Status.BackgroundTransparency = 1
+v2Status.Text = "OFF"
+v2Status.TextColor3 = TEXT_GRAY
+v2Status.Font = Enum.Font.Gotham
+v2Status.TextSize = 10
+v2Status.TextXAlignment = Enum.TextXAlignment.Right
+v2Status.Parent = topSniperBg
+
+local scroll = Instance.new("ScrollingFrame")
+scroll.Size = UDim2.new(1, 0, 1, -44)
+scroll.Position = UDim2.new(0, 0, 0, 44)
+scroll.BackgroundColor3 = BG_CARD
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 3
+scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+scroll.Parent = tabTarget
+Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 6)
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 4)
+layout.Parent = scroll
+layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 10)
+end)
+
+for i, r in ipairs(RARITY_ORDER) do
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -10, 0, 28)
+    btn.BackgroundColor3 = Color3.fromRGB(45, 48, 55)
+    btn.Text = "  ○ " .. r
+    btn.TextColor3 = RARITY_COLOR[r] or TEXT_WHITE
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 11
+    btn.TextXAlignment = Enum.TextXAlignment.Left
+    btn.LayoutOrder = i
+    btn.Parent = scroll
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+
+    btn.MouseButton1Click:Connect(function()
+        if selectedRarities[r] then
+            selectedRarities[r] = nil
+            btn.BackgroundColor3 = Color3.fromRGB(45, 48, 55)
+            btn.Text = "  ○ " .. r
+        else
+            selectedRarities[r] = true
+            btn.BackgroundColor3 = BG_SEL
+            btn.Text = "  ● " .. r
+        end
+    end)
+end
+
+-- TAB SETTINGS
+local tabSet = Instance.new("Frame")
+tabSet.Size = UDim2.new(1, -20, 1, -20)
+tabSet.Position = UDim2.new(0, 10, 0, 10)
+tabSet.BackgroundTransparency = 1
+tabSet.Visible = false
+tabSet.Parent = contentContainer
+
+local setLayout = Instance.new("UIListLayout")
+setLayout.Padding = UDim.new(0, 8)
+setLayout.Parent = tabSet
+
+local function createSettingRow(text, layoutOrder)
+    local bg = Instance.new("Frame")
+    bg.Size = UDim2.new(1, 0, 0, 36)
+    bg.BackgroundColor3 = BG_CARD
+    bg.LayoutOrder = layoutOrder
+    bg.Parent = tabSet
+    Instance.new("UICorner", bg).CornerRadius = UDim.new(0, 6)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0.6, 0, 1, 0)
+    lbl.Position = UDim2.new(0, 12, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = TEXT_WHITE
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = bg
+
+    local toggle = Instance.new("TextButton")
+    toggle.Size = UDim2.new(0, 40, 0, 20)
+    toggle.Position = UDim2.new(1, -52, 0.5, -10)
+    toggle.BackgroundColor3 = Color3.fromRGB(60, 60, 65)
+    toggle.Text = ""
+    toggle.Parent = bg
+    Instance.new("UICorner", toggle).CornerRadius = UDim.new(1, 0)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 16, 0, 16)
+    knob.Position = UDim2.new(0, 2, 0.5, -8)
+    knob.BackgroundColor3 = TEXT_WHITE
+    knob.Parent = toggle
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    return bg, toggle, knob
+end
+
+local afkBg, toggleAfk, knobAfk = createSettingRow("Auto Train x2", 1)
+local equipBg, toggleEquip, knobEquip = createSettingRow("Auto Equip Best", 2)
+local sellBg, toggleSell, knobSell = createSettingRow("Auto Sell All", 3)
+local sellStatus = Instance.new("TextLabel")
+sellStatus.Size = UDim2.new(0, 60, 1, 0)
+sellStatus.Position = UDim2.new(0.5, 0, 0, 0)
+sellStatus.BackgroundTransparency = 1
+sellStatus.Text = "OFF"
+sellStatus.TextColor3 = TEXT_GRAY
+sellStatus.Font = Enum.Font.Gotham
+sellStatus.TextSize = 10
+sellStatus.TextXAlignment = Enum.TextXAlignment.Right
+sellStatus.Parent = sellBg
+
+local confirmBg = Instance.new("Frame")
+confirmBg.Size = UDim2.new(1, 0, 1, 0)
+confirmBg.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+confirmBg.BackgroundTransparency = 0.5
+confirmBg.Visible = false
+confirmBg.ZIndex = 5
+confirmBg.Parent = gui
+
+local confirmBox = Instance.new("Frame")
+confirmBox.Size = UDim2.new(0, 260, 0, 110)
+confirmBox.Position = UDim2.new(0.5, -130, 0.5, -55)
+confirmBox.BackgroundColor3 = BG_OUTER
+confirmBox.BorderSizePixel = 0
+confirmBox.ZIndex = 6
+confirmBox.Parent = confirmBg
+Instance.new("UICorner", confirmBox).CornerRadius = UDim.new(0, 8)
+local cStroke = Instance.new("UIStroke", confirmBox)
+cStroke.Color = BG_DANGER
+cStroke.Thickness = 2
+
+local cText = Instance.new("TextLabel")
+cText.Size = UDim2.new(1, -20, 0, 60)
+cText.Position = UDim2.new(0, 10, 0, 10)
+cText.BackgroundTransparency = 1
+cText.Text = "Yakin mau nyalain Auto Sell?\nSemua hewan bakal dijual!"
+cText.TextColor3 = TEXT_WHITE
+cText.Font = Enum.Font.GothamBold
+cText.TextSize = 11
+cText.TextWrapped = true
+cText.ZIndex = 6
+cText.Parent = confirmBox
+
+local btnOke = Instance.new("TextButton")
+btnOke.Size = UDim2.new(0, 100, 0, 26)
+btnOke.Position = UDim2.new(0, 15, 1, -36)
+btnOke.BackgroundColor3 = BG_DANGER
+btnOke.Text = "Oke"
+btnOke.TextColor3 = TEXT_WHITE
+btnOke.Font = Enum.Font.GothamBold
+btnOke.TextSize = 11
+btnOke.ZIndex = 6
+btnOke.Parent = confirmBox
+Instance.new("UICorner", btnOke).CornerRadius = UDim.new(0, 4)
+
+local btnBatal = Instance.new("TextButton")
+btnBatal.Size = UDim2.new(0, 100, 0, 26)
+btnBatal.Position = UDim2.new(1, -115, 1, -36)
+btnBatal.BackgroundColor3 = Color3.fromRGB(60, 60, 65)
+btnBatal.Text = "Batal"
+btnBatal.TextColor3 = TEXT_WHITE
+btnBatal.Font = Enum.Font.GothamBold
+btnBatal.TextSize = 11
+btnBatal.ZIndex = 6
+btnBatal.Parent = confirmBox
+Instance.new("UICorner", btnBatal).CornerRadius = UDim.new(0, 4)
+
+btnOke.MouseButton1Click:Connect(function()
+    autoSellAll = true
+    sellStatus.Text = "ON"
+    sellStatus.TextColor3 = BG_DANGER
+    TweenService:Create(toggleSell, TweenInfo.new(0.2), {BackgroundColor3 = BG_DANGER}):Play()
+    TweenService:Create(knobSell, TweenInfo.new(0.2), {Position = UDim2.new(1, -18, 0.5, -8)}):Play()
+    confirmBg.Visible = false
+end)
+
+btnBatal.MouseButton1Click:Connect(function()
+    confirmBg.Visible = false
+end)
+
+local function switchTab(tabName)
+    tabTarget.Visible = (tabName == "Target")
+    tabSet.Visible = (tabName == "Settings")
+    tabTargetBtn.BackgroundColor3 = (tabName == "Target") and BG_SEL or Color3.fromRGB(50, 53, 60)
+    tabSetBtn.BackgroundColor3 = (tabName == "Settings") and BG_SEL or Color3.fromRGB(50, 53, 60)
+    tabTargetBtn.TextColor3 = (tabName == "Target") and TEXT_WHITE or TEXT_GRAY
+    tabSetBtn.TextColor3 = (tabName == "Settings") and TEXT_WHITE or TEXT_GRAY
+end
+
+tabTargetBtn.MouseButton1Click:Connect(function() switchTab("Target") end)
+tabSetBtn.MouseButton1Click:Connect(function() switchTab("Settings") end)
+
+local function updateToggleVisual(btn, knob, isActive)
+    if isActive then
+        TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = BG_SEL}):Play()
+        TweenService:Create(knob, TweenInfo.new(0.2), {Position = UDim2.new(1, -18, 0.5, -8)}):Play()
+    else
+        TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(60, 60, 65)}):Play()
+        TweenService:Create(knob, TweenInfo.new(0.2), {Position = UDim2.new(0, 2, 0.5, -8)}):Play()
+    end
+end
+
+toggleSniper.MouseButton1Click:Connect(function()
+    if not running then
+        local hasSelected = false
+        for _ in pairs(selectedRarities) do hasSelected = true; break end
+        if not hasSelected then
+            v2Status.Text = "PILIH!"
+            v2Status.TextColor3 = BG_DANGER
+            task.wait(1.5)
+            v2Status.Text = "OFF"
+            v2Status.TextColor3 = TEXT_GRAY
+            return
+        end
+        running = true
+        v2Status.Text = "ON"
+        v2Status.TextColor3 = BG_SEL
+    else
+        running = false
+        v2Status.Text = "OFF"
+        v2Status.TextColor3 = TEXT_GRAY
+    end
+    updateToggleVisual(toggleSniper, knobSniper, running)
+end)
+
+toggleAfk.MouseButton1Click:Connect(function()
+    afkBoostActive = not afkBoostActive
+    updateToggleVisual(toggleAfk, knobAfk, afkBoostActive)
+end)
+
+toggleEquip.MouseButton1Click:Connect(function()
+    autoEquipBest = not autoEquipBest
+    updateToggleVisual(toggleEquip, knobEquip, autoEquipBest)
+end)
+
+toggleSell.MouseButton1Click:Connect(function()
+    if not autoSellAll then
+        confirmBg.Visible = true
+    else
+        autoSellAll = false
+        updateToggleVisual(toggleSell, knobSell, false)
+        sellStatus.Text = "OFF"
+        sellStatus.TextColor3 = TEXT_GRAY
+    end
+end)
+
+local minimized = false
+local dragStart, startPos, dragInput, isDragging, startTime = nil, nil, nil, false, 0
+
+frame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragStart = input.Position
+        startPos = frame.Position
+        isDragging = false
+        startTime = tick()
+        if input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
+    end
+end)
+
+frame.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragStart and (input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local d = input.Position - dragStart
+        if math.abs(d.X) > 5 or math.abs(d.Y) > 5 then isDragging = true end
+        if isDragging then
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        if not isDragging and (tick() - startTime) < 0.3 and minimized then toggleMinimize() end
+        dragStart = nil; dragInput = nil; isDragging = false
+    end
+end)
+
+function toggleMinimize()
+    minimized = not minimized
+    if minimized then
+        contentContainer.Visible = false
+        TweenService:Create(frame, TweenInfo.new(0.2), {Size = UDim2.new(0, 44, 0, 36)}):Play()
+        tabTargetBtn.Visible = false; tabSetBtn.Visible = false; minBtn.Visible = false
+        title.Text = "Z"
+        title.Size = UDim2.new(1, 0, 1, 0)
+        title.TextXAlignment = Enum.TextXAlignment.Center
+        title.Position = UDim2.new(0, 0, 0, 0)
+    else
+        contentContainer.Visible = true
+        TweenService:Create(frame, TweenInfo.new(0.2), {Size = UDim2.new(0, WIDTH, 0, HEIGHT)}):Play()
+        tabTargetBtn.Visible = true; tabSetBtn.Visible = true; minBtn.Visible = true
+        title.Text = "ZorX v.Beta"
+        title.Size = UDim2.new(0, 100, 1, 0)
+        title.TextXAlignment = Enum.TextXAlignment.Left
+        title.Position = UDim2.new(0, 12, 0, 0)
+    end
+end
+
+minBtn.MouseButton1Click:Connect(function() toggleMinimize() end)
+
+print("[ZorX v.Beta] Loaded — Fast Mode Active (FX Non-blocking)")
