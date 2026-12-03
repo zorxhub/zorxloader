@@ -2859,10 +2859,11 @@ end
 local function createUiOnlyToggle(title, description, order, stateKey)
     local card = Instance.new("Frame")
     card.Name = "Toggle_" .. stateKey
-    card.Size = UDim2.new(1, 0, 0, 52)
+    card.Size = UDim2.new(1, 0, 0, 44)
     card.BackgroundColor3 = Colors.Slot
     card.BorderSizePixel = 0
     card.LayoutOrder = order
+    card.ClipsDescendants = false
     card.Parent = Scroll
 
     local corner = Instance.new("UICorner")
@@ -2877,19 +2878,20 @@ local function createUiOnlyToggle(title, description, order, stateKey)
     registerBorder(stroke)
 
     local titleLabel = Instance.new("TextLabel")
-    titleLabel.Size = UDim2.new(1, -58, 0, 16)
-    titleLabel.Position = UDim2.new(0, 10, 0, 7)
+    titleLabel.Size = UDim2.new(1, -62, 0, 16)
+    titleLabel.Position = UDim2.new(0, 10, 0, 6)
     titleLabel.BackgroundTransparency = 1
     titleLabel.Text = title
     titleLabel.TextColor3 = Colors.Text
     titleLabel.Font = Enum.Font.GothamSemibold
     titleLabel.TextSize = 11
     titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.ZIndex = 2
     titleLabel.Parent = card
 
     local descLabel = Instance.new("TextLabel")
-    descLabel.Size = UDim2.new(1, -58, 0, 18)
-    descLabel.Position = UDim2.new(0, 10, 0, 25)
+    descLabel.Size = UDim2.new(1, -62, 0, 18)
+    descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
     descLabel.Text = description or "UI only"
     descLabel.TextColor3 = Colors.SubText
@@ -2898,23 +2900,27 @@ local function createUiOnlyToggle(title, description, order, stateKey)
     descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top
     descLabel.TextWrapped = true
+    descLabel.ZIndex = 2
     descLabel.Parent = card
 
-    -- Kotak checkbox mengikuti referensi gambar:
-    -- OFF = gelap/kosong, ON = putih dengan tanda centang.
+    -- Checkbox compact ala referensi: OFF gelap terlihat jelas,
+    -- ON putih dengan centang hitam. Tetap UI-only.
+    local enabled = uiOnlyToggles[stateKey] == true
     local toggle = Instance.new("TextButton")
     toggle.Name = "ToggleButton"
-    toggle.Size = UDim2.new(0, 27, 0, 27)
-    toggle.Position = UDim2.new(1, -38, 0.5, -13.5)
-    toggle.BackgroundColor3 = uiOnlyToggles[stateKey]
-        and Color3.fromRGB(245, 245, 250)
-        or Color3.fromRGB(30, 30, 36)
+    toggle.Size = UDim2.new(0, 24, 0, 24)
+    toggle.AnchorPoint = Vector2.new(1, 0.5)
+    toggle.Position = UDim2.new(1, -10, 0.5, 0)
+    toggle.BackgroundColor3 = enabled
+        and Color3.fromRGB(246, 246, 250)
+        or Color3.fromRGB(38, 38, 46)
     toggle.BorderSizePixel = 0
-    toggle.Text = uiOnlyToggles[stateKey] and "✓" or ""
-    toggle.TextColor3 = Color3.fromRGB(25, 25, 30)
-    toggle.Font = Enum.Font.GothamBold
-    toggle.TextSize = 17
+    toggle.Text = enabled and "✓" or ""
+    toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
+    toggle.Font = Enum.Font.GothamBlack
+    toggle.TextSize = 16
     toggle.AutoButtonColor = false
+    toggle.ZIndex = 5
     toggle.Parent = card
 
     local toggleCorner = Instance.new("UICorner")
@@ -2922,21 +2928,26 @@ local function createUiOnlyToggle(title, description, order, stateKey)
     toggleCorner.Parent = toggle
 
     local toggleStroke = Instance.new("UIStroke")
-    toggleStroke.Color = ThemeColors[ActiveTheme].border
-    toggleStroke.Thickness = 1
+    toggleStroke.Color = enabled
+        and Color3.fromRGB(246, 246, 250)
+        or Color3.fromRGB(100, 100, 112)
+    toggleStroke.Thickness = 1.25
+    toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     toggleStroke.Parent = toggle
     registerBorder(toggleStroke)
 
     toggle.MouseButton1Click:Connect(function()
-        -- Status toggle ini tetap UI-only seperti perilaku script asal.
-        uiOnlyToggles[stateKey] = not uiOnlyToggles[stateKey]
-        local enabled = uiOnlyToggles[stateKey]
+        uiOnlyToggles[stateKey] = not (uiOnlyToggles[stateKey] == true)
+        local isOn = uiOnlyToggles[stateKey]
 
-        toggle.Text = enabled and "✓" or ""
-        toggle.BackgroundColor3 = enabled
-            and Color3.fromRGB(245, 245, 250)
-            or Color3.fromRGB(30, 30, 36)
-        toggle.TextColor3 = Color3.fromRGB(25, 25, 30)
+        toggle.Text = isOn and "✓" or ""
+        toggle.BackgroundColor3 = isOn
+            and Color3.fromRGB(246, 246, 250)
+            or Color3.fromRGB(38, 38, 46)
+        toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
+        toggleStroke.Color = isOn
+            and Color3.fromRGB(246, 246, 250)
+            or Color3.fromRGB(100, 100, 112)
     end)
 end
 
