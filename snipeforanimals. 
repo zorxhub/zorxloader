@@ -3,6 +3,7 @@
 --============================================================
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local MarketplaceService = game:GetService("MarketplaceService")
@@ -149,8 +150,18 @@ local ActiveTheme = "None"
 local RainbowActive = false
 local RainbowHue = 0
 local selectedZone = nil -- pilihan UI saja; belum menjalankan fitur zona
+local SNIPE_RARITIES = {
+    "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic",
+    "Secret", "Ancient", "Divine", "Eternal", "Cosmic", "Immortal",
+    "Mystery", "Event"
+}
+
+-- Default: rarities mulai dari Secret ke atas; pengguna bisa mengubahnya di UI.
 local uiOnlySelections = {
-    selectedRarty = {},
+    selectedRarty = {
+        Secret = true, Ancient = true, Divine = true, Eternal = true,
+        Cosmic = true, Immortal = true, Mystery = true, Event = true
+    },
     selectedLockTargetPet = nil,
     selectedPetsToSell = {},
 }
@@ -2856,6 +2867,8 @@ local function createUiOnlySectionLabel(text, order)
     return label
 end
 
+local startAutoSnipe, stopAutoSnipe
+
 local function createUiOnlyToggle(title, description, order, stateKey)
     local card = Instance.new("Frame")
     card.Name = "Toggle_" .. stateKey
@@ -2939,6 +2952,19 @@ local function createUiOnlyToggle(title, description, order, stateKey)
     toggle.MouseButton1Click:Connect(function()
         uiOnlyToggles[stateKey] = not (uiOnlyToggles[stateKey] == true)
         local isOn = uiOnlyToggles[stateKey]
+
+        if stateKey == "autoSnipe" then
+            if isOn then
+                local started, reason = startAutoSnipe()
+                if not started then
+                    uiOnlyToggles.autoSnipe = false
+                    isOn = false
+                    warn("[ZorXHub] Auto Snipe tidak dimulai: " .. tostring(reason))
+                end
+            else
+                stopAutoSnipe()
+            end
+        end
 
         toggle.Text = isOn and "✓" or ""
         toggle.BackgroundColor3 = isOn
@@ -3055,8 +3081,10 @@ local function createUiOnlyDropdown(title, description, order, stateKey, options
     local function updateDisplay()
         if multiSelect then
             local count = 0
-            for _ in pairs(uiOnlySelections[stateKey] or {}) do count += 1 end
-            dropBox.Text = count > 0 and (tostring(count) .. " dipilih") or "Pilih Pet"
+            for _, isSelected in pairs(uiOnlySelections[stateKey] or {}) do
+                if isSelected then count += 1 end
+            end
+            dropBox.Text = count > 0 and (tostring(count) .. " dipilih") or "Pilih"
         else
             dropBox.Text = uiOnlySelections[stateKey] or "Pilih"
         end
@@ -3106,7 +3134,7 @@ local function createUiOnlyDropdown(title, description, order, stateKey, options
                 item.MouseButton1Click:Connect(function()
                     if multiSelect then
                         local selected = uiOnlySelections[stateKey]
-                        selected[optionName] = not selected[optionName] or nil
+                        selected[optionName] = not (selected[optionName] == true)
                     else
                         uiOnlySelections[stateKey] = optionName
                         isOpen = false
@@ -3137,6 +3165,226 @@ local function createUiOnlyDropdown(title, description, order, stateKey, options
         end
     end)
     updateDisplay()
+end
+
+-- ============================================================
+-- AUTO SNIPE RUNTIME (UNTUK GAME MILIK SENDIRI)
+-- Remote contract yang diharapkan:
+--   Remotes.HerdWatch : RemoteEvent (client -> server untuk subscribe zona)
+--   Remotes.HerdList  : RemoteFunction (server -> client mengembalikan daftar hewan)
+--   Remotes.HerdShoot : RemoteEvent (client -> server meminta aksi snipe)
+--
+-- Server tetap WAJIB memvalidasi kepemilikan, zona, target, dan cooldown.
+-- Loop dibatasi: satu scan tiap 0.5 detik, satu request snipe per ID.
+-- ============================================================
+local AutoSnipeRuntime = {
+    running = false,
+    lastShot = {},
+    lastWatch = 0,
+    scanBusy = false,
+}
+local AutoSnipeRemotes = nil
+
+local function getAutoSnipeRemotes()
+    if AutoSnipeRemotes then return AutoSnipeRemotes end
+    local folder = ReplicatedStorage:FindFirstChild("Remotes")
+    if not folder then
+        warn("[ZorXHub] Folder ReplicatedStorage.Remotes tidak ditemukan.")
+        return nil
+    end
+
+    local herdWatch = folder:FindFirstChild("HerdWatch")
+    local herdList = folder:FindFirstChild("HerdList")
+    local herdShoot = folder:FindFirstChild("HerdShoot")
+
+    if not herdWatch or not herdWatch:IsA("RemoteEvent") then
+        warn("[ZorXHub] HerdWatch harus berupa RemoteEvent.")
+        return nil
+    end
+    if not herdList or not herdList:IsA("RemoteFunction") then
+        warn("[ZorXHub] HerdList harus berupa RemoteFunction.")
+        return nil
+    end
+    if not herdShoot or not herdShoot:IsA("RemoteEvent") then
+        warn("[ZorXHub] HerdShoot harus berupa RemoteEvent.")
+        return nil
+    end
+
+    AutoSnipeRemotes = {
+        HerdWatch = herdWatch,
+        HerdList = herdList,
+        HerdShoot = herdShoot,
+    }
+    return AutoSnipeRemotes
+end
+
+local function getSelectedSnipeZone()
+    if type(selectedZone) ~= "string" then return nil end
+    local zoneNumber = tonumber(selectedZone:match("^Zona%s+(%d+)$"))
+    if zoneNumber and zoneNumber >= 1 and zoneNumber <= 18 then
+        return zoneNumber
+    end
+    return nil
+end
+
+local function normalizeSnipeRarity(value)
+    local numberMap = {
+        [0]="Common", [1]="Common", [2]="Uncommon", [3]="Rare",
+        [4]="Epic", [5]="Legendary", [6]="Mythic", [7]="Secret",
+        [8]="Ancient", [9]="Divine", [10]="Eternal", [11]="Cosmic",
+        [12]="Immortal", [13]="Mystery", [14]="Event"
+    }
+    if type(value) == "number" then return numberMap[value] or "Common" end
+    local text = tostring(value or "Common"):lower():gsub("%s+", "")
+    if text:find("immortal") or text:find("abadi") then return "Immortal" end
+    if text:find("eternal") or text:find("ethernal") then return "Eternal" end
+    if text:find("cosmic") or text:find("cosmik") then return "Cosmic" end
+    if text:find("divine") or text:find("ilahi") or text:find("godly") then return "Divine" end
+    if text:find("ancient") or text:find("kuno") then return "Ancient" end
+    if text:find("secret") or text:find("rahasia") then return "Secret" end
+    if text:find("mystery") or text:find("misteri") then return "Mystery" end
+    if text:find("mythic") or text:find("mistik") or text:find("myth") then return "Mythic" end
+    if text:find("legend") or text:find("legendaris") then return "Legendary" end
+    if text:find("epic") or text:find("epik") then return "Epic" end
+    if text:find("uncommon") then return "Uncommon" end
+    if text:find("rare") or text:find("langka") then return "Rare" end
+    if text:find("event") or text:find("limited") then return "Event" end
+    if text:find("common") or text:find("biasa") or text:find("normal") then return "Common" end
+    return "Common"
+end
+
+local function isRaritySelected(rarity)
+    local selected = uiOnlySelections.selectedRarty
+    local normalized = normalizeSnipeRarity(rarity)
+    return type(selected) == "table" and selected[normalized] == true
+end
+
+local function extractSnipeRarity(animal)
+    if type(animal) ~= "table" then return "Common" end
+    local fields = {
+        "Rarity", "_Rarity", "RarityName", "RarityId", "RarityType",
+        "Tier", "_Tier", "TierName", "Grade", "_Grade", "Rank",
+        "Type", "_Type", "Class", "_Class", "RarityIndex", "RarityValue",
+        "Stars", "Star", "Quality", "Element", "_Element"
+    }
+    for _, field in ipairs(fields) do
+        local value = animal[field]
+        if value ~= nil and value ~= "" then
+            if type(value) == "table" then
+                if value.Name ~= nil then return normalizeSnipeRarity(value.Name) end
+                if value.Value ~= nil then return normalizeSnipeRarity(value.Value) end
+            else
+                return normalizeSnipeRarity(value)
+            end
+        end
+    end
+    for _, containerName in ipairs({"Data", "Info", "Stats", "Metadata", "Details"}) do
+        local container = animal[containerName]
+        if type(container) == "table" then
+            for _, field in ipairs(fields) do
+                if container[field] ~= nil then
+                    return normalizeSnipeRarity(container[field])
+                end
+            end
+        end
+    end
+    for key, value in pairs(animal) do
+        if type(key) == "string" and (key:lower():find("rar") or key:lower():find("tier") or key:lower():find("rank")) then
+            if type(value) == "string" or type(value) == "number" then
+                return normalizeSnipeRarity(value)
+            end
+        end
+    end
+    return "Common"
+end
+
+stopAutoSnipe = function()
+    AutoSnipeRuntime.running = false
+    AutoSnipeRuntime.scanBusy = false
+    AutoSnipeRuntime.lastShot = {}
+end
+
+startAutoSnipe = function()
+    local remotes = getAutoSnipeRemotes()
+    if not remotes then
+        uiOnlyToggles.autoSnipe = false
+        return false, "Remote game belum lengkap"
+    end
+
+    local zone = getSelectedSnipeZone()
+    if not zone then
+        uiOnlyToggles.autoSnipe = false
+        return false, "Pilih zona 1-18 terlebih dahulu"
+    end
+
+    local hasRarity = false
+    for _, rarity in ipairs(SNIPE_RARITIES) do
+        if isRaritySelected(rarity) then
+            hasRarity = true
+            break
+        end
+    end
+    if not hasRarity then
+        uiOnlyToggles.autoSnipe = false
+        return false, "Pilih minimal satu rarity"
+    end
+
+    if AutoSnipeRuntime.running then return true end
+    AutoSnipeRuntime.running = true
+
+    task.spawn(function()
+        while AutoSnipeRuntime.running and alive do
+            local currentZone = getSelectedSnipeZone()
+            if not currentZone then
+                stopAutoSnipe()
+                uiOnlyToggles.autoSnipe = false
+                break
+            end
+
+            -- Subscribe ulang dengan interval terbatas.
+            if os.clock() - AutoSnipeRuntime.lastWatch >= 2 then
+                AutoSnipeRuntime.lastWatch = os.clock()
+                pcall(function()
+                    remotes.HerdWatch:FireServer({ currentZone })
+                end)
+            end
+
+            if not AutoSnipeRuntime.scanBusy then
+                AutoSnipeRuntime.scanBusy = true
+                local ok, animals = pcall(function()
+                    return remotes.HerdList:InvokeServer(currentZone)
+                end)
+
+                if ok and type(animals) == "table" then
+                    for _, animal in pairs(animals) do
+                        if not AutoSnipeRuntime.running or not alive then break end
+                        if type(animal) == "table" and animal.Id ~= nil then
+                            local rarity = extractSnipeRarity(animal)
+                            if isRaritySelected(rarity) then
+                                local id = tostring(animal.Id)
+                                local last = AutoSnipeRuntime.lastShot[id] or 0
+                                if os.clock() - last >= 1.25 then
+                                    AutoSnipeRuntime.lastShot[id] = os.clock()
+                                    -- Satu request per target; tidak memakai double/triple spam.
+                                    pcall(function()
+                                        remotes.HerdShoot:FireServer(animal.Id)
+                                    end)
+                                end
+                            end
+                        end
+                    end
+                elseif not ok then
+                    warn("[ZorXHub] HerdList gagal:", animals)
+                end
+                AutoSnipeRuntime.scanBusy = false
+            end
+
+            task.wait(0.5)
+        end
+        AutoSnipeRuntime.scanBusy = false
+    end)
+
+    return true
 end
 
 -- ============================================================
@@ -3295,14 +3543,9 @@ local function loadFarmPanel()
     end)
 
     createUiOnlySectionLabel("Rarity", order); order += 1
-    local RARITY_OPTIONS = {
-        "Common", "Uncommon", "Rare", "Epic", "Legendary",
-        "Mythic", "Secret", "Ancient", "Divine", "Eternal",
-        "Cosmic", "Immortal", "Mystery", "Event",
-    }
-    createUiOnlyDropdown("Select Rarity", "Pilih satu atau lebih rarity", order, "selectedRarty", RARITY_OPTIONS, true); order += 1
+    createUiOnlyDropdown("Select Rarity", "Pilih satu atau beberapa rarity", order, "selectedRarty", SNIPE_RARITIES, true); order += 1
     createUiOnlySectionLabel("Auto Snipe", order); order += 1
-    createUiOnlyToggle("Auto Snipe", "Kontrol UI saja; belum terhubung ke sistem game", order, "autoSnipe"); order += 1
+    createUiOnlyToggle("Auto Snipe", "Scan zona terpilih dan target sesuai rarity", order, "autoSnipe"); order += 1
     createUiOnlySectionLabel("Lock Target Pet", order); order += 1
     createUiOnlyDropdown("Lock Target Pet", "Pilih target pet", order, "selectedLockTargetPet", {}, false); order += 1
     createUiOnlySectionLabel("Auto Index", order); order += 1
