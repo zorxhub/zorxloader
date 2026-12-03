@@ -2859,7 +2859,7 @@ end
 local function createUiOnlyToggle(title, description, order, stateKey)
     local card = Instance.new("Frame")
     card.Name = "Toggle_" .. stateKey
-    card.Size = UDim2.new(1, 0, 0, 66)
+    card.Size = UDim2.new(1, 0, 0, 52)
     card.BackgroundColor3 = Colors.Slot
     card.BorderSizePixel = 0
     card.LayoutOrder = order
@@ -2877,24 +2877,24 @@ local function createUiOnlyToggle(title, description, order, stateKey)
     registerBorder(stroke)
 
     local titleLabel = Instance.new("TextLabel")
-    titleLabel.Size = UDim2.new(1, -72, 0, 19)
-    titleLabel.Position = UDim2.new(0, 12, 0, 12)
+    titleLabel.Size = UDim2.new(1, -58, 0, 16)
+    titleLabel.Position = UDim2.new(0, 10, 0, 7)
     titleLabel.BackgroundTransparency = 1
     titleLabel.Text = title
     titleLabel.TextColor3 = Colors.Text
     titleLabel.Font = Enum.Font.GothamSemibold
-    titleLabel.TextSize = 12
+    titleLabel.TextSize = 11
     titleLabel.TextXAlignment = Enum.TextXAlignment.Left
     titleLabel.Parent = card
 
     local descLabel = Instance.new("TextLabel")
-    descLabel.Size = UDim2.new(1, -72, 0, 27)
-    descLabel.Position = UDim2.new(0, 12, 0, 32)
+    descLabel.Size = UDim2.new(1, -58, 0, 18)
+    descLabel.Position = UDim2.new(0, 10, 0, 25)
     descLabel.BackgroundTransparency = 1
     descLabel.Text = description or "UI only"
     descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
-    descLabel.TextSize = 10
+    descLabel.TextSize = 9
     descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top
     descLabel.TextWrapped = true
@@ -2904,8 +2904,8 @@ local function createUiOnlyToggle(title, description, order, stateKey)
     -- OFF = gelap/kosong, ON = putih dengan tanda centang.
     local toggle = Instance.new("TextButton")
     toggle.Name = "ToggleButton"
-    toggle.Size = UDim2.new(0, 34, 0, 34)
-    toggle.Position = UDim2.new(1, -48, 0.5, -17)
+    toggle.Size = UDim2.new(0, 27, 0, 27)
+    toggle.Position = UDim2.new(1, -38, 0.5, -13.5)
     toggle.BackgroundColor3 = uiOnlyToggles[stateKey]
         and Color3.fromRGB(245, 245, 250)
         or Color3.fromRGB(30, 30, 36)
@@ -2913,12 +2913,12 @@ local function createUiOnlyToggle(title, description, order, stateKey)
     toggle.Text = uiOnlyToggles[stateKey] and "✓" or ""
     toggle.TextColor3 = Color3.fromRGB(25, 25, 30)
     toggle.Font = Enum.Font.GothamBold
-    toggle.TextSize = 20
+    toggle.TextSize = 17
     toggle.AutoButtonColor = false
     toggle.Parent = card
 
     local toggleCorner = Instance.new("UICorner")
-    toggleCorner.CornerRadius = UDim.new(0, 8)
+    toggleCorner.CornerRadius = UDim.new(0, 6)
     toggleCorner.Parent = toggle
 
     local toggleStroke = Instance.new("UIStroke")
