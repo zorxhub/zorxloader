@@ -835,7 +835,8 @@ local nameLength = #player.Name
 local namePillWidth = math.clamp(nameLength * 6 + 16, 40, 120)
 local nickCard, nickText = createPill(player.Name, namePillWidth, "", 1, false)
 
-local trialCard, trialText = createPill(userRole, 50, "", 2, false)
+local displayRole = (userRole == "Owner") and "Testing" or userRole
+local trialCard, trialText = createPill(displayRole, 58, "", 2, false)
 
 local zeroCard, zeroText
 
@@ -985,7 +986,7 @@ local function StartCountdown()
 			local formattedTime = FormatTime(timeLeftSec)
 
 			if trialText and zeroText then
-				trialText.Text = userRole
+				trialText.Text = (userRole == "Owner") and "Testing" or userRole
 				if userRole ~= "Owner" then
 					zeroText.Text = formattedTime
 					if zeroCard then
@@ -2840,6 +2841,21 @@ end
 -- ============================================================
 -- UI-ONLY COMPONENTS (BELUM TERHUBUNG KE AKSI GAME)
 -- ============================================================
+local function createUiOnlySectionLabel(text, order)
+    local label = Instance.new("TextLabel")
+    label.Name = "Section_" .. string.gsub(text, "%s+", "_")
+    label.Size = UDim2.new(1, 0, 0, 16)
+    label.BackgroundTransparency = 1
+    label.Text = string.upper(text)
+    label.TextColor3 = Colors.SubText
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 10
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.LayoutOrder = order
+    label.Parent = Scroll
+    return label
+end
+
 local function createUiOnlyToggle(title, description, order, stateKey)
     local card = Instance.new("Frame")
     card.Name = "Toggle_" .. stateKey
@@ -3107,26 +3123,17 @@ end
 -- ============================================================
 local function loadFarmPanel()
     clearContent()
+    local order = 1
 
-    local header = Instance.new("TextLabel")
-    header.Name = "Header_Farm"
-    header.Size = UDim2.new(1, 0, 0, 16)
-    header.BackgroundTransparency = 1
-    header.Text = "FARM"
-    header.TextColor3 = Colors.SubText
-    header.Font = Enum.Font.GothamBold
-    header.TextSize = 10
-    header.TextXAlignment = Enum.TextXAlignment.Left
-    header.LayoutOrder = 1
-    header.Parent = Scroll
+    createUiOnlySectionLabel("Farm", order); order += 1
 
-    -- Select Zone (None + Zona 1-18), hanya menyimpan pilihan UI.
+    -- Select Zone: None + Zona 1-18. Hanya menyimpan pilihan UI.
     local dropdownRow = Instance.new("Frame")
     dropdownRow.Name = "Dropdown_SelectZone"
     dropdownRow.Size = UDim2.new(1, 0, 0, 42)
     dropdownRow.BackgroundColor3 = Colors.Slot
     dropdownRow.BorderSizePixel = 0
-    dropdownRow.LayoutOrder = 2
+    dropdownRow.LayoutOrder = order; order += 1
     dropdownRow.Parent = Scroll
 
     local drCorner = Instance.new("UICorner")
@@ -3173,7 +3180,6 @@ local function loadFarmPanel()
     dropBox.TextSize = 10
     dropBox.AutoButtonColor = false
     dropBox.Parent = dropdownRow
-
     local dbCorner = Instance.new("UICorner")
     dbCorner.CornerRadius = UDim.new(0, 5)
     dbCorner.Parent = dropBox
@@ -3187,11 +3193,9 @@ local function loadFarmPanel()
     popup.ZIndex = 100
     popup.ClipsDescendants = true
     popup.Parent = PopupLayer
-
     local popupCorner = Instance.new("UICorner")
     popupCorner.CornerRadius = UDim.new(0, 5)
     popupCorner.Parent = popup
-
     local popupStroke = Instance.new("UIStroke")
     popupStroke.Color = Colors.Stroke
     popupStroke.Thickness = 1
@@ -3208,12 +3212,10 @@ local function loadFarmPanel()
     popupScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
     popupScroll.ZIndex = 101
     popupScroll.Parent = popup
-
     local popupList = Instance.new("UIListLayout")
     popupList.SortOrder = Enum.SortOrder.LayoutOrder
     popupList.Padding = UDim.new(0, 2)
     popupList.Parent = popupScroll
-
     local popupPad = Instance.new("UIPadding")
     popupPad.PaddingTop = UDim.new(0, 4)
     popupPad.PaddingBottom = UDim.new(0, 4)
@@ -3222,9 +3224,8 @@ local function loadFarmPanel()
     popupPad.Parent = popupScroll
 
     local isOpen = false
-    local zoneList = { "None" }
+    local zoneList = {"None"}
     for zoneIndex = 1, 18 do table.insert(zoneList, "Zona " .. zoneIndex) end
-
     local function refreshZonePopup()
         for _, child in ipairs(popupScroll:GetChildren()) do
             if child:IsA("TextButton") then child:Destroy() end
@@ -3244,13 +3245,10 @@ local function loadFarmPanel()
             item.LayoutOrder = index
             item.ZIndex = 102
             item.Parent = popupScroll
-
             local itemPad = Instance.new("UIPadding")
             itemPad.PaddingLeft = UDim.new(0, 8)
             itemPad.Parent = item
-
             item.MouseButton1Click:Connect(function()
-                -- Hanya menyimpan pilihan UI; tidak memanggil aksi atau remote.
                 selectedZone = zoneName
                 dropBox.Text = zoneName
                 isOpen = false
@@ -3260,13 +3258,11 @@ local function loadFarmPanel()
         end
         return #zoneList
     end
-
     dropBox.MouseButton1Click:Connect(function()
         isOpen = not isOpen
         if isOpen then
             local count = refreshZonePopup()
-            local absPos = dropBox.AbsolutePosition
-            local absSize = dropBox.AbsoluteSize
+            local absPos, absSize = dropBox.AbsolutePosition, dropBox.AbsoluteSize
             local layerPos = PopupLayer.AbsolutePosition
             popup.Position = UDim2.new(0, absPos.X - layerPos.X - 3, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
             popup.Visible = true
@@ -3277,10 +3273,14 @@ local function loadFarmPanel()
         end
     end)
 
-    createUiOnlyDropdown("Select Rarty", "Pilih rarity", 3, "selectedRarty", {}, false)
-    createUiOnlyToggle("Auto Snipe", "UI only - belum aktif", 4, "autoSnipe")
-    createUiOnlyDropdown("Lock Target Pet", "Pilih target pet", 5, "selectedLockTargetPet", {}, false)
-    createUiOnlyToggle("Auto Index", "UI only - belum aktif", 6, "autoIndex")
+    createUiOnlySectionLabel("Rarity", order); order += 1
+    createUiOnlyDropdown("Select Rarty", "Pilih rarity", order, "selectedRarty", {}, false); order += 1
+    createUiOnlySectionLabel("Auto Snipe", order); order += 1
+    createUiOnlyToggle("Auto Snipe", "UI only - belum aktif", order, "autoSnipe"); order += 1
+    createUiOnlySectionLabel("Lock Target Pet", order); order += 1
+    createUiOnlyDropdown("Lock Target Pet", "Pilih target pet", order, "selectedLockTargetPet", {}, false); order += 1
+    createUiOnlySectionLabel("Auto Index", order); order += 1
+    createUiOnlyToggle("Auto Index", "UI only - belum aktif", order, "autoIndex")
 end
 
 -- ============================================================
@@ -3288,26 +3288,27 @@ end
 -- ============================================================
 local function loadMiscPanel()
     clearContent()
+    local order = 1
+    createUiOnlySectionLabel("Misc", order); order += 1
 
-    local header = Instance.new("TextLabel")
-    header.Name = "Header_Misc"
-    header.Size = UDim2.new(1, 0, 0, 16)
-    header.BackgroundTransparency = 1
-    header.Text = "MISC"
-    header.TextColor3 = Colors.SubText
-    header.Font = Enum.Font.GothamBold
-    header.TextSize = 10
-    header.TextXAlignment = Enum.TextXAlignment.Left
-    header.LayoutOrder = 1
-    header.Parent = Scroll
-
-    createUiOnlyToggle("Auto Buy Weapon", "UI only - belum aktif", 2, "autoBuyWeapon")
-    createUiOnlyToggle("Auto Upgrade Base", "UI only - belum aktif", 3, "autoUpgradeBase")
-    createUiOnlyToggle("Auto Buy Training", "UI only - belum aktif", 4, "autoBuyTraining")
-    createUiOnlyToggle("Auto Boost X2 Train", "UI only - belum aktif", 5, "autoBoostX2Train")
-    createUiOnlyToggle("Auto Equip Best Pet", "UI only - belum aktif", 6, "autoEquipBestPet")
-    createUiOnlyToggle("Auto Sell All", "UI only - belum aktif", 7, "autoSellAll")
-    createUiOnlyDropdown("Select Pet To Sell", "Bisa pilih lebih dari satu", 8, "selectedPetsToSell", {}, true)
+    local miscItems = {
+        {"Auto Buy Weapon", "autoBuyWeapon", "toggle"},
+        {"Auto Upgrade Base", "autoUpgradeBase", "toggle"},
+        {"Auto Buy Training", "autoBuyTraining", "toggle"},
+        {"Auto Boost X2 Train", "autoBoostX2Train", "toggle"},
+        {"Auto Equip Best Pet", "autoEquipBestPet", "toggle"},
+        {"Auto Sell All", "autoSellAll", "toggle"},
+        {"Select Pet To Sell", "selectedPetsToSell", "multi"},
+    }
+    for _, item in ipairs(miscItems) do
+        createUiOnlySectionLabel(item[1], order); order += 1
+        if item[3] == "multi" then
+            createUiOnlyDropdown(item[1], "Bisa pilih lebih dari satu", order, item[2], {}, true)
+        else
+            createUiOnlyToggle(item[1], "UI only - belum aktif", order, item[2])
+        end
+        order += 1
+    end
 end
 
 createSidebarButton("About", 1, "135090089738327", loadAboutPanel)
