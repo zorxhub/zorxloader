@@ -160,7 +160,7 @@ local uiOnlyToggles = {
     autoBuyWeapon = false,
     autoUpgradeBase = false,
     autoBuyTraining = false,
-    autoBoostX2Train = false,
+    autoTrainX2Boost = false,
     autoEquipBestPet = false,
     autoSellAll = false,
 }
@@ -2859,14 +2859,14 @@ end
 local function createUiOnlyToggle(title, description, order, stateKey)
     local card = Instance.new("Frame")
     card.Name = "Toggle_" .. stateKey
-    card.Size = UDim2.new(1, 0, 0, 42)
+    card.Size = UDim2.new(1, 0, 0, 66)
     card.BackgroundColor3 = Colors.Slot
     card.BorderSizePixel = 0
     card.LayoutOrder = order
     card.Parent = Scroll
 
     local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 6)
+    corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = card
 
     local stroke = Instance.new("UIStroke")
@@ -2877,42 +2877,48 @@ local function createUiOnlyToggle(title, description, order, stateKey)
     registerBorder(stroke)
 
     local titleLabel = Instance.new("TextLabel")
-    titleLabel.Size = UDim2.new(1, -100, 0, 16)
-    titleLabel.Position = UDim2.new(0, 10, 0, 6)
+    titleLabel.Size = UDim2.new(1, -72, 0, 19)
+    titleLabel.Position = UDim2.new(0, 12, 0, 12)
     titleLabel.BackgroundTransparency = 1
     titleLabel.Text = title
     titleLabel.TextColor3 = Colors.Text
-    titleLabel.Font = Enum.Font.GothamMedium
-    titleLabel.TextSize = 11
+    titleLabel.Font = Enum.Font.GothamSemibold
+    titleLabel.TextSize = 12
     titleLabel.TextXAlignment = Enum.TextXAlignment.Left
     titleLabel.Parent = card
 
     local descLabel = Instance.new("TextLabel")
-    descLabel.Size = UDim2.new(1, -100, 0, 12)
-    descLabel.Position = UDim2.new(0, 10, 0, 22)
+    descLabel.Size = UDim2.new(1, -72, 0, 27)
+    descLabel.Position = UDim2.new(0, 12, 0, 32)
     descLabel.BackgroundTransparency = 1
     descLabel.Text = description or "UI only"
     descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
-    descLabel.TextSize = 9
+    descLabel.TextSize = 10
     descLabel.TextXAlignment = Enum.TextXAlignment.Left
+    descLabel.TextYAlignment = Enum.TextYAlignment.Top
+    descLabel.TextWrapped = true
     descLabel.Parent = card
 
+    -- Kotak checkbox mengikuti referensi gambar:
+    -- OFF = gelap/kosong, ON = putih dengan tanda centang.
     local toggle = Instance.new("TextButton")
     toggle.Name = "ToggleButton"
-    toggle.Size = UDim2.new(0, 48, 0, 22)
-    toggle.Position = UDim2.new(1, -58, 0.5, -11)
-    toggle.BackgroundColor3 = uiOnlyToggles[stateKey] and Color3.fromRGB(35, 125, 75) or Color3.fromRGB(48, 48, 56)
+    toggle.Size = UDim2.new(0, 34, 0, 34)
+    toggle.Position = UDim2.new(1, -48, 0.5, -17)
+    toggle.BackgroundColor3 = uiOnlyToggles[stateKey]
+        and Color3.fromRGB(245, 245, 250)
+        or Color3.fromRGB(30, 30, 36)
     toggle.BorderSizePixel = 0
-    toggle.Text = uiOnlyToggles[stateKey] and "ON" or "OFF"
-    toggle.TextColor3 = Colors.Text
+    toggle.Text = uiOnlyToggles[stateKey] and "✓" or ""
+    toggle.TextColor3 = Color3.fromRGB(25, 25, 30)
     toggle.Font = Enum.Font.GothamBold
-    toggle.TextSize = 9
+    toggle.TextSize = 20
     toggle.AutoButtonColor = false
     toggle.Parent = card
 
     local toggleCorner = Instance.new("UICorner")
-    toggleCorner.CornerRadius = UDim.new(0, 5)
+    toggleCorner.CornerRadius = UDim.new(0, 8)
     toggleCorner.Parent = toggle
 
     local toggleStroke = Instance.new("UIStroke")
@@ -2922,11 +2928,15 @@ local function createUiOnlyToggle(title, description, order, stateKey)
     registerBorder(toggleStroke)
 
     toggle.MouseButton1Click:Connect(function()
-        -- Hanya mengubah status visual; tidak menjalankan aksi game.
+        -- Status toggle ini tetap UI-only seperti perilaku script asal.
         uiOnlyToggles[stateKey] = not uiOnlyToggles[stateKey]
         local enabled = uiOnlyToggles[stateKey]
-        toggle.Text = enabled and "ON" or "OFF"
-        toggle.BackgroundColor3 = enabled and Color3.fromRGB(35, 125, 75) or Color3.fromRGB(48, 48, 56)
+
+        toggle.Text = enabled and "✓" or ""
+        toggle.BackgroundColor3 = enabled
+            and Color3.fromRGB(245, 245, 250)
+            or Color3.fromRGB(30, 30, 36)
+        toggle.TextColor3 = Color3.fromRGB(25, 25, 30)
     end)
 end
 
@@ -3295,7 +3305,7 @@ local function loadMiscPanel()
         {"Auto Buy Weapon", "autoBuyWeapon", "toggle"},
         {"Auto Upgrade Base", "autoUpgradeBase", "toggle"},
         {"Auto Buy Training", "autoBuyTraining", "toggle"},
-        {"Auto Boost X2 Train", "autoBoostX2Train", "toggle"},
+        {"Auto Train X2 Boost", "autoTrainX2Boost", "toggle"},
         {"Auto Equip Best Pet", "autoEquipBestPet", "toggle"},
         {"Auto Sell All", "autoSellAll", "toggle"},
         {"Select Pet To Sell", "selectedPetsToSell", "multi"},
