@@ -149,6 +149,21 @@ local ActiveTheme = "None"
 local RainbowActive = false
 local RainbowHue = 0
 local selectedZone = nil -- pilihan UI saja; belum menjalankan fitur zona
+local uiOnlySelections = {
+    selectedRarty = nil,
+    selectedLockTargetPet = nil,
+    selectedPetsToSell = {},
+}
+local uiOnlyToggles = {
+    autoSnipe = false,
+    autoIndex = false,
+    autoBuyWeapon = false,
+    autoUpgradeBase = false,
+    autoBuyTraining = false,
+    autoBoostX2Train = false,
+    autoEquipBestPet = false,
+    autoSellAll = false,
+}
 
 local function getTodayDate()
 	return os.date("%d/%m/%Y")
@@ -2823,239 +2838,481 @@ local function loadSetingsPanel()
 end
 
 -- ============================================================
--- PANEL FARM (DROPDOWN SELECT ZONA; BELUM ADA AKSI ZONA)
+-- UI-ONLY COMPONENTS (BELUM TERHUBUNG KE AKSI GAME)
 -- ============================================================
-local function loadFarmPanel()
-	clearContent()
+local function createUiOnlyToggle(title, description, order, stateKey)
+    local card = Instance.new("Frame")
+    card.Name = "Toggle_" .. stateKey
+    card.Size = UDim2.new(1, 0, 0, 42)
+    card.BackgroundColor3 = Colors.Slot
+    card.BorderSizePixel = 0
+    card.LayoutOrder = order
+    card.Parent = Scroll
 
-	local header = Instance.new("TextLabel")
-	header.Name = "Header_SelectZone"
-	header.Size = UDim2.new(1, 0, 0, 16)
-	header.BackgroundTransparency = 1
-	header.Text = "FARM"
-	header.TextColor3 = Colors.SubText
-	header.Font = Enum.Font.GothamBold
-	header.TextSize = 10
-	header.TextXAlignment = Enum.TextXAlignment.Left
-	header.LayoutOrder = 1
-	header.Parent = Scroll
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = card
 
-	local dropdownRow = Instance.new("Frame")
-	dropdownRow.Name = "Dropdown_SelectZone"
-	dropdownRow.Size = UDim2.new(1, 0, 0, 42)
-	dropdownRow.BackgroundColor3 = Colors.Slot
-	dropdownRow.BorderSizePixel = 0
-	dropdownRow.LayoutOrder = 2
-	dropdownRow.Parent = Scroll
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = ThemeColors[ActiveTheme].border
+    stroke.Thickness = 1
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = card
+    registerBorder(stroke)
 
-	local drCorner = Instance.new("UICorner")
-	drCorner.CornerRadius = UDim.new(0, 6)
-	drCorner.Parent = dropdownRow
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(1, -100, 0, 16)
+    titleLabel.Position = UDim2.new(0, 10, 0, 6)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = title
+    titleLabel.TextColor3 = Colors.Text
+    titleLabel.Font = Enum.Font.GothamMedium
+    titleLabel.TextSize = 11
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.Parent = card
 
-	local drStroke = Instance.new("UIStroke")
-	drStroke.Color = ThemeColors[ActiveTheme].border
-	drStroke.Thickness = 1
-	drStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	drStroke.Parent = dropdownRow
-	registerBorder(drStroke)
+    local descLabel = Instance.new("TextLabel")
+    descLabel.Size = UDim2.new(1, -100, 0, 12)
+    descLabel.Position = UDim2.new(0, 10, 0, 22)
+    descLabel.BackgroundTransparency = 1
+    descLabel.Text = description or "UI only"
+    descLabel.TextColor3 = Colors.SubText
+    descLabel.Font = Enum.Font.Gotham
+    descLabel.TextSize = 9
+    descLabel.TextXAlignment = Enum.TextXAlignment.Left
+    descLabel.Parent = card
 
-	local drTitle = Instance.new("TextLabel")
-	drTitle.Size = UDim2.new(1, -130, 0, 16)
-	drTitle.Position = UDim2.new(0, 10, 0, 6)
-	drTitle.BackgroundTransparency = 1
-	drTitle.Text = "Select Zona"
-	drTitle.TextColor3 = Colors.Text
-	drTitle.Font = Enum.Font.GothamMedium
-	drTitle.TextSize = 11
-	drTitle.TextXAlignment = Enum.TextXAlignment.Left
-	drTitle.Parent = dropdownRow
+    local toggle = Instance.new("TextButton")
+    toggle.Name = "ToggleButton"
+    toggle.Size = UDim2.new(0, 48, 0, 22)
+    toggle.Position = UDim2.new(1, -58, 0.5, -11)
+    toggle.BackgroundColor3 = uiOnlyToggles[stateKey] and Color3.fromRGB(35, 125, 75) or Color3.fromRGB(48, 48, 56)
+    toggle.BorderSizePixel = 0
+    toggle.Text = uiOnlyToggles[stateKey] and "ON" or "OFF"
+    toggle.TextColor3 = Colors.Text
+    toggle.Font = Enum.Font.GothamBold
+    toggle.TextSize = 9
+    toggle.AutoButtonColor = false
+    toggle.Parent = card
 
-	local drDesc = Instance.new("TextLabel")
-	drDesc.Size = UDim2.new(1, -130, 0, 12)
-	drDesc.Position = UDim2.new(0, 10, 0, 22)
-	drDesc.BackgroundTransparency = 1
-	drDesc.Text = "Pilih zona 1 sampai 18"
-	drDesc.TextColor3 = Colors.SubText
-	drDesc.Font = Enum.Font.Gotham
-	drDesc.TextSize = 9
-	drDesc.TextXAlignment = Enum.TextXAlignment.Left
-	drDesc.Parent = dropdownRow
+    local toggleCorner = Instance.new("UICorner")
+    toggleCorner.CornerRadius = UDim.new(0, 5)
+    toggleCorner.Parent = toggle
 
-	local dropBox = Instance.new("TextButton")
-	dropBox.Size = UDim2.new(0, 110, 0, 24)
-	dropBox.Position = UDim2.new(1, -120, 0.5, -12)
-	dropBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
-	dropBox.BorderSizePixel = 0
-	dropBox.Text = selectedZone or "Pilih Zona"
-	dropBox.TextColor3 = Colors.Text
-	dropBox.Font = Enum.Font.Gotham
-	dropBox.TextSize = 10
-	dropBox.AutoButtonColor = false
-	dropBox.Parent = dropdownRow
+    local toggleStroke = Instance.new("UIStroke")
+    toggleStroke.Color = ThemeColors[ActiveTheme].border
+    toggleStroke.Thickness = 1
+    toggleStroke.Parent = toggle
+    registerBorder(toggleStroke)
 
-	local dbCorner = Instance.new("UICorner")
-	dbCorner.CornerRadius = UDim.new(0, 5)
-	dbCorner.Parent = dropBox
-
-	local popup = Instance.new("Frame")
-	popup.Name = "Popup_SelectZone"
-	popup.Size = UDim2.new(0, 110, 0, 0)
-	popup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
-	popup.BorderSizePixel = 0
-	popup.Visible = false
-	popup.ZIndex = 100
-	popup.ClipsDescendants = true
-	popup.Parent = PopupLayer
-
-	local popupCorner = Instance.new("UICorner")
-	popupCorner.CornerRadius = UDim.new(0, 5)
-	popupCorner.Parent = popup
-
-	local popupStroke = Instance.new("UIStroke")
-	popupStroke.Color = Colors.Stroke
-	popupStroke.Thickness = 1
-	popupStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	popupStroke.Parent = popup
-
-	local popupScroll = Instance.new("ScrollingFrame")
-	popupScroll.Size = UDim2.new(1, 0, 1, 0)
-	popupScroll.BackgroundTransparency = 1
-	popupScroll.BorderSizePixel = 0
-	popupScroll.ScrollBarThickness = 3
-	popupScroll.ScrollBarImageColor3 = Colors.Stroke
-	popupScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	popupScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	popupScroll.ZIndex = 101
-	popupScroll.Parent = popup
-
-	local popupList = Instance.new("UIListLayout")
-	popupList.SortOrder = Enum.SortOrder.LayoutOrder
-	popupList.Padding = UDim.new(0, 2)
-	popupList.Parent = popupScroll
-
-	local popupPad = Instance.new("UIPadding")
-	popupPad.PaddingTop = UDim.new(0, 4)
-	popupPad.PaddingBottom = UDim.new(0, 4)
-	popupPad.PaddingLeft = UDim.new(0, 4)
-	popupPad.PaddingRight = UDim.new(0, 4)
-	popupPad.Parent = popupScroll
-
-	local isOpen = false
-
-	local themeList = {}
-	for zoneIndex = 1, 18 do
-		table.insert(themeList, "Zona " .. zoneIndex)
-	end
-
-	local function refreshPopup()
-		for _, child in pairs(popupScroll:GetChildren()) do
-			if child:IsA("TextButton") then child:Destroy() end
-		end
-
-		local count = 0
-		for _, themeName in ipairs(themeList) do
-			count += 1
-			local dotColor = DefaultPillStroke
-
-			local item = Instance.new("TextButton")
-			item.Size = UDim2.new(1, -6, 0, 24)
-			item.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
-			item.BackgroundTransparency = 1
-			item.BorderSizePixel = 0
-			item.Text = ""
-			item.AutoButtonColor = false
-			item.LayoutOrder = count
-			item.ZIndex = 102
-			item.Parent = popupScroll
-
-			local itemCorner = Instance.new("UICorner")
-			itemCorner.CornerRadius = UDim.new(0, 4)
-			itemCorner.Parent = item
-
-			local dot = Instance.new("Frame")
-			dot.Size = UDim2.new(0, 12, 0, 12)
-			dot.Position = UDim2.new(0, 6, 0.5, -6)
-			dot.BackgroundColor3 = dotColor
-			dot.BorderSizePixel = 0
-			dot.ZIndex = 103
-			dot.Parent = item
-
-			local dotCorner = Instance.new("UICorner")
-			dotCorner.CornerRadius = UDim.new(1, 0)
-			dotCorner.Parent = dot
-
-			local dotStroke = Instance.new("UIStroke")
-			dotStroke.Color = Color3.fromRGB(80, 80, 90)
-			dotStroke.Thickness = 1
-			dotStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-			dotStroke.Parent = dot
-
-			local itemText = Instance.new("TextLabel")
-			itemText.Size = UDim2.new(1, -30, 1, 0)
-			itemText.Position = UDim2.new(0, 24, 0, 0)
-			itemText.BackgroundTransparency = 1
-			itemText.Text = themeName
-			itemText.TextColor3 = Colors.Text
-			itemText.Font = Enum.Font.Gotham
-			itemText.TextSize = 10
-			itemText.TextXAlignment = Enum.TextXAlignment.Left
-			itemText.ZIndex = 103
-			itemText.Parent = item
-
-			if selectedZone == themeName then
-				item.BackgroundTransparency = 0.5
-				item.BackgroundColor3 = Colors.SlotHover
-			end
-
-			item.MouseEnter:Connect(function()
-				item.BackgroundTransparency = 0.5
-				item.BackgroundColor3 = Colors.SlotHover
-			end)
-
-			item.MouseLeave:Connect(function()
-				if selectedZone ~= themeName then
-					item.BackgroundTransparency = 1
-				end
-			end)
-
-			item.MouseButton1Click:Connect(function()
-				-- Hanya menyimpan pilihan; tidak mengaktifkan/memanggil fitur zona.
-				selectedZone = themeName
-				dropBox.Text = themeName
-				isOpen = false
-				popup.Visible = false
-				popup.Size = UDim2.new(0, 110, 0, 0)
-				refreshPopup()
-			end)
-		end
-
-		return count
-	end
-
-	dropBox.MouseButton1Click:Connect(function()
-		isOpen = not isOpen
-		if isOpen then
-			local count = refreshPopup()
-			-- FIX: hitung posisi relatif terhadap PopupLayer (bukan layar)
-			local absPos = dropBox.AbsolutePosition
-			local absSize = dropBox.AbsoluteSize
-			local layerPos = PopupLayer.AbsolutePosition
-			popup.Position = UDim2.new(0, absPos.X - layerPos.X - 3, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
-			popup.Visible = true
-			local h = math.max(math.min(count, 8) * 26 + 8, 30)
-			popup.Size = UDim2.new(0, 110, 0, h)
-		else
-			popup.Visible = false
-			popup.Size = UDim2.new(0, 110, 0, 0)
-		end
-	end)
+    toggle.MouseButton1Click:Connect(function()
+        -- Hanya mengubah status visual; tidak menjalankan aksi game.
+        uiOnlyToggles[stateKey] = not uiOnlyToggles[stateKey]
+        local enabled = uiOnlyToggles[stateKey]
+        toggle.Text = enabled and "ON" or "OFF"
+        toggle.BackgroundColor3 = enabled and Color3.fromRGB(35, 125, 75) or Color3.fromRGB(48, 48, 56)
+    end)
 end
 
-local miscLockedText = "M\226\128\139i\226\128\139s\226\128\139c"
+local function createUiOnlyDropdown(title, description, order, stateKey, options, multiSelect)
+    local card = Instance.new("Frame")
+    card.Name = "Dropdown_" .. stateKey
+    card.Size = UDim2.new(1, 0, 0, 42)
+    card.BackgroundColor3 = Colors.Slot
+    card.BorderSizePixel = 0
+    card.LayoutOrder = order
+    card.Parent = Scroll
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = card
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = ThemeColors[ActiveTheme].border
+    stroke.Thickness = 1
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = card
+    registerBorder(stroke)
+
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(1, -145, 0, 16)
+    titleLabel.Position = UDim2.new(0, 10, 0, 6)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = title
+    titleLabel.TextColor3 = Colors.Text
+    titleLabel.Font = Enum.Font.GothamMedium
+    titleLabel.TextSize = 11
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.Parent = card
+
+    local descLabel = Instance.new("TextLabel")
+    descLabel.Size = UDim2.new(1, -145, 0, 12)
+    descLabel.Position = UDim2.new(0, 10, 0, 22)
+    descLabel.BackgroundTransparency = 1
+    descLabel.Text = description or ""
+    descLabel.TextColor3 = Colors.SubText
+    descLabel.Font = Enum.Font.Gotham
+    descLabel.TextSize = 9
+    descLabel.TextXAlignment = Enum.TextXAlignment.Left
+    descLabel.Parent = card
+
+    local dropBox = Instance.new("TextButton")
+    dropBox.Name = "SelectButton"
+    dropBox.Size = UDim2.new(0, 125, 0, 24)
+    dropBox.Position = UDim2.new(1, -135, 0.5, -12)
+    dropBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+    dropBox.BorderSizePixel = 0
+    dropBox.Text = multiSelect and "Pilih Pet" or "Pilih"
+    dropBox.TextColor3 = Colors.Text
+    dropBox.Font = Enum.Font.Gotham
+    dropBox.TextSize = 9
+    dropBox.AutoButtonColor = false
+    dropBox.Parent = card
+
+    local dbCorner = Instance.new("UICorner")
+    dbCorner.CornerRadius = UDim.new(0, 5)
+    dbCorner.Parent = dropBox
+
+    local popup = Instance.new("Frame")
+    popup.Name = "Popup_" .. stateKey
+    popup.Size = UDim2.new(0, 125, 0, 0)
+    popup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+    popup.BorderSizePixel = 0
+    popup.Visible = false
+    popup.ZIndex = 100
+    popup.ClipsDescendants = true
+    popup.Parent = PopupLayer
+
+    local popupCorner = Instance.new("UICorner")
+    popupCorner.CornerRadius = UDim.new(0, 5)
+    popupCorner.Parent = popup
+
+    local popupStroke = Instance.new("UIStroke")
+    popupStroke.Color = Colors.Stroke
+    popupStroke.Thickness = 1
+    popupStroke.Parent = popup
+
+    local popupScroll = Instance.new("ScrollingFrame")
+    popupScroll.Size = UDim2.new(1, 0, 1, 0)
+    popupScroll.BackgroundTransparency = 1
+    popupScroll.BorderSizePixel = 0
+    popupScroll.ScrollBarThickness = 3
+    popupScroll.ScrollBarImageColor3 = Colors.Stroke
+    popupScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    popupScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    popupScroll.ZIndex = 101
+    popupScroll.Parent = popup
+
+    local popupList = Instance.new("UIListLayout")
+    popupList.SortOrder = Enum.SortOrder.LayoutOrder
+    popupList.Padding = UDim.new(0, 2)
+    popupList.Parent = popupScroll
+
+    local popupPad = Instance.new("UIPadding")
+    popupPad.PaddingTop = UDim.new(0, 4)
+    popupPad.PaddingBottom = UDim.new(0, 4)
+    popupPad.PaddingLeft = UDim.new(0, 4)
+    popupPad.PaddingRight = UDim.new(0, 4)
+    popupPad.Parent = popupScroll
+
+    local function updateDisplay()
+        if multiSelect then
+            local count = 0
+            for _ in pairs(uiOnlySelections[stateKey] or {}) do count += 1 end
+            dropBox.Text = count > 0 and (tostring(count) .. " dipilih") or "Pilih Pet"
+        else
+            dropBox.Text = uiOnlySelections[stateKey] or "Pilih"
+        end
+    end
+
+    local isOpen = false
+    local function refreshOptions()
+        for _, child in ipairs(popupScroll:GetChildren()) do
+            if child:IsA("TextButton") or child:IsA("TextLabel") then child:Destroy() end
+        end
+
+        local count = 0
+        if not options or #options == 0 then
+            local emptyLabel = Instance.new("TextLabel")
+            emptyLabel.Size = UDim2.new(1, -8, 0, 26)
+            emptyLabel.BackgroundTransparency = 1
+            emptyLabel.Text = "Belum ada pilihan"
+            emptyLabel.TextColor3 = Colors.SubText
+            emptyLabel.Font = Enum.Font.Gotham
+            emptyLabel.TextSize = 9
+            emptyLabel.ZIndex = 102
+            emptyLabel.LayoutOrder = 1
+            emptyLabel.Parent = popupScroll
+            count = 1
+        else
+            for index, optionName in ipairs(options) do
+                count += 1
+                local item = Instance.new("TextButton")
+                item.Size = UDim2.new(1, -6, 0, 24)
+                item.BackgroundColor3 = Colors.SlotHover
+                item.BackgroundTransparency = 1
+                item.BorderSizePixel = 0
+                item.Text = optionName
+                item.TextColor3 = Colors.Text
+                item.Font = Enum.Font.Gotham
+                item.TextSize = 9
+                item.TextXAlignment = Enum.TextXAlignment.Left
+                item.AutoButtonColor = false
+                item.LayoutOrder = index
+                item.ZIndex = 102
+                item.Parent = popupScroll
+
+                local itemPad = Instance.new("UIPadding")
+                itemPad.PaddingLeft = UDim.new(0, 7)
+                itemPad.Parent = item
+
+                item.MouseButton1Click:Connect(function()
+                    if multiSelect then
+                        local selected = uiOnlySelections[stateKey]
+                        selected[optionName] = not selected[optionName] or nil
+                    else
+                        uiOnlySelections[stateKey] = optionName
+                        isOpen = false
+                        popup.Visible = false
+                        popup.Size = UDim2.new(0, 125, 0, 0)
+                    end
+                    updateDisplay()
+                    if multiSelect then refreshOptions() end
+                end)
+            end
+        end
+        return count
+    end
+
+    dropBox.MouseButton1Click:Connect(function()
+        isOpen = not isOpen
+        if isOpen then
+            local count = refreshOptions()
+            local absPos = dropBox.AbsolutePosition
+            local absSize = dropBox.AbsoluteSize
+            local layerPos = PopupLayer.AbsolutePosition
+            popup.Position = UDim2.new(0, absPos.X - layerPos.X, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
+            popup.Visible = true
+            popup.Size = UDim2.new(0, 125, 0, math.max(math.min(count, 7) * 26 + 8, 30))
+        else
+            popup.Visible = false
+            popup.Size = UDim2.new(0, 125, 0, 0)
+        end
+    end)
+    updateDisplay()
+end
+
+-- ============================================================
+-- PANEL FARM (SEMUA KOMPONEN UI-ONLY)
+-- ============================================================
+local function loadFarmPanel()
+    clearContent()
+
+    local header = Instance.new("TextLabel")
+    header.Name = "Header_Farm"
+    header.Size = UDim2.new(1, 0, 0, 16)
+    header.BackgroundTransparency = 1
+    header.Text = "FARM"
+    header.TextColor3 = Colors.SubText
+    header.Font = Enum.Font.GothamBold
+    header.TextSize = 10
+    header.TextXAlignment = Enum.TextXAlignment.Left
+    header.LayoutOrder = 1
+    header.Parent = Scroll
+
+    -- Select Zone (None + Zona 1-18), hanya menyimpan pilihan UI.
+    local dropdownRow = Instance.new("Frame")
+    dropdownRow.Name = "Dropdown_SelectZone"
+    dropdownRow.Size = UDim2.new(1, 0, 0, 42)
+    dropdownRow.BackgroundColor3 = Colors.Slot
+    dropdownRow.BorderSizePixel = 0
+    dropdownRow.LayoutOrder = 2
+    dropdownRow.Parent = Scroll
+
+    local drCorner = Instance.new("UICorner")
+    drCorner.CornerRadius = UDim.new(0, 6)
+    drCorner.Parent = dropdownRow
+
+    local drStroke = Instance.new("UIStroke")
+    drStroke.Color = ThemeColors[ActiveTheme].border
+    drStroke.Thickness = 1
+    drStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    drStroke.Parent = dropdownRow
+    registerBorder(drStroke)
+
+    local drTitle = Instance.new("TextLabel")
+    drTitle.Size = UDim2.new(1, -130, 0, 16)
+    drTitle.Position = UDim2.new(0, 10, 0, 6)
+    drTitle.BackgroundTransparency = 1
+    drTitle.Text = "Select Zone"
+    drTitle.TextColor3 = Colors.Text
+    drTitle.Font = Enum.Font.GothamMedium
+    drTitle.TextSize = 11
+    drTitle.TextXAlignment = Enum.TextXAlignment.Left
+    drTitle.Parent = dropdownRow
+
+    local drDesc = Instance.new("TextLabel")
+    drDesc.Size = UDim2.new(1, -130, 0, 12)
+    drDesc.Position = UDim2.new(0, 10, 0, 22)
+    drDesc.BackgroundTransparency = 1
+    drDesc.Text = "Pilih zona 1 sampai 18"
+    drDesc.TextColor3 = Colors.SubText
+    drDesc.Font = Enum.Font.Gotham
+    drDesc.TextSize = 9
+    drDesc.TextXAlignment = Enum.TextXAlignment.Left
+    drDesc.Parent = dropdownRow
+
+    local dropBox = Instance.new("TextButton")
+    dropBox.Size = UDim2.new(0, 110, 0, 24)
+    dropBox.Position = UDim2.new(1, -120, 0.5, -12)
+    dropBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+    dropBox.BorderSizePixel = 0
+    dropBox.Text = selectedZone or "Pilih Zona"
+    dropBox.TextColor3 = Colors.Text
+    dropBox.Font = Enum.Font.Gotham
+    dropBox.TextSize = 10
+    dropBox.AutoButtonColor = false
+    dropBox.Parent = dropdownRow
+
+    local dbCorner = Instance.new("UICorner")
+    dbCorner.CornerRadius = UDim.new(0, 5)
+    dbCorner.Parent = dropBox
+
+    local popup = Instance.new("Frame")
+    popup.Name = "Popup_SelectZone"
+    popup.Size = UDim2.new(0, 110, 0, 0)
+    popup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+    popup.BorderSizePixel = 0
+    popup.Visible = false
+    popup.ZIndex = 100
+    popup.ClipsDescendants = true
+    popup.Parent = PopupLayer
+
+    local popupCorner = Instance.new("UICorner")
+    popupCorner.CornerRadius = UDim.new(0, 5)
+    popupCorner.Parent = popup
+
+    local popupStroke = Instance.new("UIStroke")
+    popupStroke.Color = Colors.Stroke
+    popupStroke.Thickness = 1
+    popupStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    popupStroke.Parent = popup
+
+    local popupScroll = Instance.new("ScrollingFrame")
+    popupScroll.Size = UDim2.new(1, 0, 1, 0)
+    popupScroll.BackgroundTransparency = 1
+    popupScroll.BorderSizePixel = 0
+    popupScroll.ScrollBarThickness = 3
+    popupScroll.ScrollBarImageColor3 = Colors.Stroke
+    popupScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    popupScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    popupScroll.ZIndex = 101
+    popupScroll.Parent = popup
+
+    local popupList = Instance.new("UIListLayout")
+    popupList.SortOrder = Enum.SortOrder.LayoutOrder
+    popupList.Padding = UDim.new(0, 2)
+    popupList.Parent = popupScroll
+
+    local popupPad = Instance.new("UIPadding")
+    popupPad.PaddingTop = UDim.new(0, 4)
+    popupPad.PaddingBottom = UDim.new(0, 4)
+    popupPad.PaddingLeft = UDim.new(0, 4)
+    popupPad.PaddingRight = UDim.new(0, 4)
+    popupPad.Parent = popupScroll
+
+    local isOpen = false
+    local zoneList = { "None" }
+    for zoneIndex = 1, 18 do table.insert(zoneList, "Zona " .. zoneIndex) end
+
+    local function refreshZonePopup()
+        for _, child in ipairs(popupScroll:GetChildren()) do
+            if child:IsA("TextButton") then child:Destroy() end
+        end
+        for index, zoneName in ipairs(zoneList) do
+            local item = Instance.new("TextButton")
+            item.Size = UDim2.new(1, -6, 0, 24)
+            item.BackgroundColor3 = Colors.SlotHover
+            item.BackgroundTransparency = selectedZone == zoneName and 0.5 or 1
+            item.BorderSizePixel = 0
+            item.Text = zoneName
+            item.TextColor3 = Colors.Text
+            item.Font = Enum.Font.Gotham
+            item.TextSize = 10
+            item.TextXAlignment = Enum.TextXAlignment.Left
+            item.AutoButtonColor = false
+            item.LayoutOrder = index
+            item.ZIndex = 102
+            item.Parent = popupScroll
+
+            local itemPad = Instance.new("UIPadding")
+            itemPad.PaddingLeft = UDim.new(0, 8)
+            itemPad.Parent = item
+
+            item.MouseButton1Click:Connect(function()
+                -- Hanya menyimpan pilihan UI; tidak memanggil aksi atau remote.
+                selectedZone = zoneName
+                dropBox.Text = zoneName
+                isOpen = false
+                popup.Visible = false
+                popup.Size = UDim2.new(0, 110, 0, 0)
+            end)
+        end
+        return #zoneList
+    end
+
+    dropBox.MouseButton1Click:Connect(function()
+        isOpen = not isOpen
+        if isOpen then
+            local count = refreshZonePopup()
+            local absPos = dropBox.AbsolutePosition
+            local absSize = dropBox.AbsoluteSize
+            local layerPos = PopupLayer.AbsolutePosition
+            popup.Position = UDim2.new(0, absPos.X - layerPos.X - 3, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
+            popup.Visible = true
+            popup.Size = UDim2.new(0, 110, 0, math.max(math.min(count, 8) * 26 + 8, 30))
+        else
+            popup.Visible = false
+            popup.Size = UDim2.new(0, 110, 0, 0)
+        end
+    end)
+
+    createUiOnlyDropdown("Select Rarty", "Pilih rarity", 3, "selectedRarty", {}, false)
+    createUiOnlyToggle("Auto Snipe", "UI only - belum aktif", 4, "autoSnipe")
+    createUiOnlyDropdown("Lock Target Pet", "Pilih target pet", 5, "selectedLockTargetPet", {}, false)
+    createUiOnlyToggle("Auto Index", "UI only - belum aktif", 6, "autoIndex")
+end
+
+-- ============================================================
+-- PANEL MISC (SEMUA KOMPONEN UI-ONLY)
+-- ============================================================
+local function loadMiscPanel()
+    clearContent()
+
+    local header = Instance.new("TextLabel")
+    header.Name = "Header_Misc"
+    header.Size = UDim2.new(1, 0, 0, 16)
+    header.BackgroundTransparency = 1
+    header.Text = "MISC"
+    header.TextColor3 = Colors.SubText
+    header.Font = Enum.Font.GothamBold
+    header.TextSize = 10
+    header.TextXAlignment = Enum.TextXAlignment.Left
+    header.LayoutOrder = 1
+    header.Parent = Scroll
+
+    createUiOnlyToggle("Auto Buy Weapon", "UI only - belum aktif", 2, "autoBuyWeapon")
+    createUiOnlyToggle("Auto Upgrade Base", "UI only - belum aktif", 3, "autoUpgradeBase")
+    createUiOnlyToggle("Auto Buy Training", "UI only - belum aktif", 4, "autoBuyTraining")
+    createUiOnlyToggle("Auto Boost X2 Train", "UI only - belum aktif", 5, "autoBoostX2Train")
+    createUiOnlyToggle("Auto Equip Best Pet", "UI only - belum aktif", 6, "autoEquipBestPet")
+    createUiOnlyToggle("Auto Sell All", "UI only - belum aktif", 7, "autoSellAll")
+    createUiOnlyDropdown("Select Pet To Sell", "Bisa pilih lebih dari satu", 8, "selectedPetsToSell", {}, true)
+end
 
 createSidebarButton("About", 1, "135090089738327", loadAboutPanel)
 createSidebarButton("Farm", 2, "98852406765639", loadFarmPanel)
-createSidebarButton(miscLockedText, 3, "112245774650566", function() end)
+createSidebarButton("Misc", 3, "112245774650566", loadMiscPanel)
 
 local sideDivider = Instance.new("Frame")
 sideDivider.Size = UDim2.new(1, 0, 0, 1)
@@ -3064,16 +3321,14 @@ sideDivider.BorderSizePixel = 0
 sideDivider.LayoutOrder = 4
 sideDivider.Parent = SidebarButtonContainer
 
-createSidebarButton("Live Chat", 5, "105588735802729", loadLiveChat)
-
 local spacer = Instance.new("Frame")
 spacer.Size = UDim2.new(1, 0, 0, 4)
 spacer.BackgroundTransparency = 1
-spacer.LayoutOrder = 6
+spacer.LayoutOrder = 5
 spacer.Parent = SidebarButtonContainer
 
-createSidebarButton("Setings", 7, "117852848591099", loadSetingsPanel)
-createSidebarButton("Info", 8, "117372440865704", loadInfoPanel)
+createSidebarButton("Setings", 6, "117852848591099", loadSetingsPanel)
+createSidebarButton("Info", 7, "117372440865704", loadInfoPanel)
 
 task.wait(0.1)
 
