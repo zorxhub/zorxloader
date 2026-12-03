@@ -1365,7 +1365,7 @@ end)
 
 local Scroll = Instance.new("ScrollingFrame")
 Scroll.Name = "Scroll"
-Scroll.Size = UDim2.new(1, -12, 1, -10)
+Scroll.Size = UDim2.new(1, -20, 1, -10)
 Scroll.Position = UDim2.new(0, 6, 0, 5)
 Scroll.BackgroundTransparency = 1
 Scroll.BorderSizePixel = 0
@@ -1378,7 +1378,7 @@ Scroll.Parent = Content
 
 local ScrollPad = Instance.new("UIPadding")
 ScrollPad.PaddingTop = UDim.new(0, 6)
-ScrollPad.PaddingRight = UDim.new(0, 2)
+ScrollPad.PaddingRight = UDim.new(0, 10)
 ScrollPad.PaddingLeft = UDim.new(0, 2)
 ScrollPad.Parent = Scroll
 
@@ -2844,7 +2844,7 @@ end
 local function createUiOnlySectionLabel(text, order)
     local label = Instance.new("TextLabel")
     label.Name = "Section_" .. string.gsub(text, "%s+", "_")
-    label.Size = UDim2.new(1, 0, 0, 16)
+    label.Size = UDim2.new(1, -10, 0, 16)
     label.BackgroundTransparency = 1
     label.Text = string.upper(text)
     label.TextColor3 = Colors.SubText
@@ -2859,7 +2859,7 @@ end
 local function createUiOnlyToggle(title, description, order, stateKey)
     local card = Instance.new("Frame")
     card.Name = "Toggle_" .. stateKey
-    card.Size = UDim2.new(1, 0, 0, 44)
+    card.Size = UDim2.new(1, -10, 0, 44)
     card.BackgroundColor3 = Colors.Slot
     card.BorderSizePixel = 0
     card.LayoutOrder = order
@@ -2954,7 +2954,7 @@ end
 local function createUiOnlyDropdown(title, description, order, stateKey, options, multiSelect)
     local card = Instance.new("Frame")
     card.Name = "Dropdown_" .. stateKey
-    card.Size = UDim2.new(1, 0, 0, 42)
+    card.Size = UDim2.new(1, -10, 0, 42)
     card.BackgroundColor3 = Colors.Slot
     card.BorderSizePixel = 0
     card.LayoutOrder = order
@@ -3151,7 +3151,7 @@ local function loadFarmPanel()
     -- Select Zone: None + Zona 1-18. Hanya menyimpan pilihan UI.
     local dropdownRow = Instance.new("Frame")
     dropdownRow.Name = "Dropdown_SelectZone"
-    dropdownRow.Size = UDim2.new(1, 0, 0, 42)
+    dropdownRow.Size = UDim2.new(1, -10, 0, 42)
     dropdownRow.BackgroundColor3 = Colors.Slot
     dropdownRow.BorderSizePixel = 0
     dropdownRow.LayoutOrder = order; order += 1
