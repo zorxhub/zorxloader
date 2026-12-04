@@ -3781,7 +3781,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (MESIN PENEMBAK)
+-- AUTO SNIPE CORE (MESIN PENEMBAK & STRICT FILTER)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
@@ -3803,19 +3803,33 @@ local function getRemotes()
 end
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Eternal","Cosmic","Immortal","Mystery","Event"}
-local function anyRarity()
-    for _, v in pairs(SNIPE.rarities) do if v then return true end end
-    return false
-end
+
+-- LOGIKA STRICT FILTER (JIKA TIDAK COCOK, JANGAN TEMBAK SAMA SEKALI)
 local function shouldFire(rar)
-    if not anyRarity() then return true end
-    return SNIPE.rarities[rar] == true
+    local hasFilter = false
+    for _, v in pairs(SNIPE.rarities) do 
+        if v then hasFilter = true; break end 
+    end
+    
+    -- Jika tidak ada rarity yang dicentang, JANGAN tembak (biar ga asal tembak)
+    if not hasFilter then return false end 
+    
+    -- HANYA tembak jika rarity persis sama dengan yang dicentang
+    return SNIPE.rarities[rar] == true 
 end
 
 local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Eternal",[11]="Cosmic",[12]="Immortal",[13]="Mystery",[14]="Event"}
+
+-- FIX DETEKSI: Bisa baca angka string (contoh: "4" = Epic)
 local function norm(s)
     if s == nil then return "Common" end
     if type(s) == "number" then return NUM2R[s] or "Common" end
+    
+    if type(s) == "string" then
+        local num = tonumber(s)
+        if num and NUM2R[num] then return NUM2R[num] end
+    end
+
     s = tostring(s):lower():gsub("%s+","")
     if s:find("immortal") or s:find("abadi") then return "Immortal" end
     if s:find("eternal") or s:find("ethernal") then return "Eternal" end
@@ -3882,7 +3896,13 @@ local function connectWatch()
                         if not az or selectedZones[azStr] then
                             local rar = SNIPE.rarityCache[animal.Id] or getRarity(animal)
                             SNIPE.rarityCache[animal.Id] = rar
-                            if shouldFire(rar) then fireAnimal(animal.Id) end
+                            
+                            if shouldFire(rar) then 
+                                print("[AutoSnipe] 🎯 Nembak:", animal.Name, "| Rarity:", rar)
+                                fireAnimal(animal.Id) 
+                            else
+                                print("[AutoSnipe] ⏭️ Skip (Bukan Target):", animal.Name, "| Rarity:", rar)
+                            end
                         end
                     end
                 end
@@ -3917,6 +3937,7 @@ local function startSnipe()
                             if a and a.Id and a.Name then
                                 local rar = SNIPE.rarityCache[a.Id] or getRarity(a)
                                 SNIPE.rarityCache[a.Id] = rar
+                                -- Hanya nembak kalau lolos filter
                                 if shouldFire(rar) then fireAnimal(a.Id) end
                             end
                         end
@@ -4128,7 +4149,7 @@ local function loadSniperPanel()
     rrDesc.Size = UDim2.new(1, -145, 0, 12)
     rrDesc.Position = UDim2.new(0, 10, 0, 22)
     rrDesc.BackgroundTransparency = 1
-    rrDesc.Text = "Pilih rarity"
+    rrDesc.Text = "Pilih rarity (Bisa lebih dari 1)"
     rrDesc.TextColor3 = Colors.SubText
     rrDesc.Font = Enum.Font.Gotham
     rrDesc.TextSize = 9
@@ -4186,8 +4207,20 @@ local function loadSniperPanel()
     local rarOpen = false
     local function updateRarDisplay()
         local count = 0
-        for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
-        rarBox.Text = (count == 0) and "Pilih" or (tostring(count) .. " Rarity")
+        local names = {}
+        for k, v in pairs(SNIPE.rarities) do 
+            if v then 
+                count += 1 
+                table.insert(names, k)
+            end
+        end
+        if count == 0 then
+            rarBox.Text = "Pilih"
+        elseif count <= 2 then
+            rarBox.Text = table.concat(names, ", ")
+        else
+            rarBox.Text = tostring(count) .. " Rarity"
+        end
     end
 
     local function refreshRarPopup()
@@ -4211,7 +4244,11 @@ local function loadSniperPanel()
             Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
 
             item.MouseButton1Click:Connect(function()
-                SNIPE.rarities[rarName] = not SNIPE.rarities[rarName] or nil
+                if SNIPE.rarities[rarName] then
+                    SNIPE.rarities[rarName] = nil
+                else
+                    SNIPE.rarities[rarName] = true
+                end
                 updateRarDisplay()
                 refreshRarPopup()
             end)
@@ -4232,11 +4269,10 @@ local function loadSniperPanel()
     end)
     updateRarDisplay()
 
-    -- 3. AUTO SNIPE (DESAIN CHECKBOX PERSIS SEPERTI KODE KAMU)
+    -- 3. AUTO SNIPE (DESAIN CHECKBOX)
     createUiOnlySectionLabel("AUTO SNIPE", order); order += 1
 
     local card = Instance.new("Frame")
-    card.Name = "Toggle_autoSnipe"
     card.Size = UDim2.new(1, -10, 0, 44)
     card.BackgroundColor3 = Colors.Slot
     card.BorderSizePixel = 0
@@ -4280,13 +4316,10 @@ local function loadSniperPanel()
 
     local enabled = SNIPE.active
     local toggle = Instance.new("TextButton")
-    toggle.Name = "ToggleButton"
     toggle.Size = UDim2.new(0, 24, 0, 24)
     toggle.AnchorPoint = Vector2.new(1, 0.5)
     toggle.Position = UDim2.new(1, -10, 0.5, 0)
-    toggle.BackgroundColor3 = enabled
-        and Color3.fromRGB(246, 246, 250)
-        or Color3.fromRGB(38, 38, 46)
+    toggle.BackgroundColor3 = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
     toggle.BorderSizePixel = 0
     toggle.Text = enabled and "✓" or ""
     toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
@@ -4295,15 +4328,10 @@ local function loadSniperPanel()
     toggle.AutoButtonColor = false
     toggle.ZIndex = 5
     toggle.Parent = card
+    Instance.new("UICorner", toggle).CornerRadius = UDim.new(0, 6)
 
-    local toggleCorner = Instance.new("UICorner")
-    toggleCorner.CornerRadius = UDim.new(0, 6)
-    toggleCorner.Parent = toggle
-
-    local toggleStroke = Instance.new("UIStroke")
-    toggleStroke.Color = enabled
-        and Color3.fromRGB(246, 246, 250)
-        or Color3.fromRGB(100, 100, 112)
+    local toggleStroke = Instance.new("UIStroke", toggle)
+    toggleStroke.Color = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     toggleStroke.Thickness = 1.25
     toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     toggleStroke.Parent = toggle
@@ -4331,13 +4359,8 @@ local function loadSniperPanel()
         end
 
         toggle.Text = isOn and "✓" or ""
-        toggle.BackgroundColor3 = isOn
-            and Color3.fromRGB(246, 246, 250)
-            or Color3.fromRGB(38, 38, 46)
-        toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
-        toggleStroke.Color = isOn
-            and Color3.fromRGB(246, 246, 250)
-            or Color3.fromRGB(100, 100, 112)
+        toggle.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
+        toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     end)
 end
 
