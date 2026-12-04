@@ -3942,7 +3942,6 @@ local function loadSniperPanel()
     clearContent()
     local order = 1
 
-    -- FITUR BARU: Biar Popup-nya nyantol ke tombol pas UI digeser
     local function makePopupFollow(btn, popupFrame)
         local conn
         conn = RunService.RenderStepped:Connect(function()
@@ -4089,7 +4088,7 @@ local function loadSniperPanel()
             refreshZonePopup()
             popup.Visible = true
             popup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
-            makePopupFollow(dropBox, popup) -- Aktifkan fitur nyantol
+            makePopupFollow(dropBox, popup)
         else
             popup.Visible = false
             popup.Size = UDim2.new(0, 125, 0, 0)
@@ -4225,7 +4224,7 @@ local function loadSniperPanel()
             refreshRarPopup()
             rarPopup.Visible = true
             rarPopup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
-            makePopupFollow(rarBox, rarPopup) -- Aktifkan fitur nyantol
+            makePopupFollow(rarBox, rarPopup)
         else
             rarPopup.Visible = false
             rarPopup.Size = UDim2.new(0, 125, 0, 0)
@@ -4233,90 +4232,112 @@ local function loadSniperPanel()
     end)
     updateRarDisplay()
 
-    -- 3. AUTO SNIPE (TOGGLE KOTAK & ANTI-RESET)
+    -- 3. AUTO SNIPE (DESAIN CHECKBOX PERSIS SEPERTI KODE KAMU)
     createUiOnlySectionLabel("AUTO SNIPE", order); order += 1
 
-    local snipeRow = Instance.new("Frame")
-    snipeRow.Size = UDim2.new(1, -10, 0, 42)
-    snipeRow.BackgroundColor3 = Colors.Slot
-    snipeRow.BorderSizePixel = 0
-    snipeRow.LayoutOrder = order; order += 1
-    snipeRow.Parent = Scroll
-    Instance.new("UICorner", snipeRow).CornerRadius = UDim.new(0, 6)
-    local snStroke = Instance.new("UIStroke", snipeRow)
-    snStroke.Color = ThemeColors[ActiveTheme].border
-    snStroke.Thickness = 1
-    snStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    snStroke.Parent = snipeRow
-    registerBorder(snStroke)
+    local card = Instance.new("Frame")
+    card.Name = "Toggle_autoSnipe"
+    card.Size = UDim2.new(1, -10, 0, 44)
+    card.BackgroundColor3 = Colors.Slot
+    card.BorderSizePixel = 0
+    card.LayoutOrder = order; order += 1
+    card.ClipsDescendants = false
+    card.Parent = Scroll
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
 
-    local snTitle = Instance.new("TextLabel")
-    snTitle.Size = UDim2.new(1, -145, 0, 16)
-    snTitle.Position = UDim2.new(0, 10, 0, 6)
-    snTitle.BackgroundTransparency = 1
-    snTitle.Text = "Auto Snipe"
-    snTitle.TextColor3 = Colors.Text
-    snTitle.Font = Enum.Font.GothamMedium
-    snTitle.TextSize = 11
-    snTitle.TextXAlignment = Enum.TextXAlignment.Left
-    snTitle.Parent = snipeRow
+    local stroke = Instance.new("UIStroke", card)
+    stroke.Color = ThemeColors[ActiveTheme].border
+    stroke.Thickness = 1
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = card
+    registerBorder(stroke)
 
-    local isSnipeOn = SNIPE.active -- Ngecek status asli, biar ga reset pas pindah tab
-    
-    local snDesc = Instance.new("TextLabel")
-    snDesc.Size = UDim2.new(1, -145, 0, 12)
-    snDesc.Position = UDim2.new(0, 10, 0, 22)
-    snDesc.BackgroundTransparency = 1
-    snDesc.Text = isSnipeOn and "AKTIF" or "Hook Auto Snipe terpisah"
-    snDesc.TextColor3 = isSnipeOn and Color3.fromRGB(100, 255, 150) or Colors.SubText
-    snDesc.Font = Enum.Font.Gotham
-    snDesc.TextSize = 9
-    snDesc.TextXAlignment = Enum.TextXAlignment.Left
-    snDesc.Parent = snipeRow
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(1, -62, 0, 16)
+    titleLabel.Position = UDim2.new(0, 10, 0, 6)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = "Auto Snipe"
+    titleLabel.TextColor3 = Colors.Text
+    titleLabel.Font = Enum.Font.GothamSemibold
+    titleLabel.TextSize = 11
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.ZIndex = 2
+    titleLabel.Parent = card
 
-    -- Toggle Kotak (Persis di gambar)
-    local snToggle = Instance.new("TextButton")
-    snToggle.Size = UDim2.new(0, 28, 0, 28) 
-    snToggle.Position = UDim2.new(1, -40, 0.5, -14)
-    snToggle.BackgroundColor3 = isSnipeOn and ThemeColors[ActiveTheme].border or Colors.Panel
-    snToggle.Text = ""
-    snToggle.AutoButtonColor = false
-    snToggle.Parent = snipeRow
-    Instance.new("UICorner", snToggle).CornerRadius = UDim.new(0, 6)
+    local descLabel = Instance.new("TextLabel")
+    descLabel.Size = UDim2.new(1, -62, 0, 18)
+    descLabel.Position = UDim2.new(0, 10, 0, 22)
+    descLabel.BackgroundTransparency = 1
+    descLabel.Text = SNIPE.active and "AKTIF" or "Hook Auto Snipe terpisah"
+    descLabel.TextColor3 = SNIPE.active and Color3.fromRGB(100, 255, 150) or Colors.SubText
+    descLabel.Font = Enum.Font.Gotham
+    descLabel.TextSize = 9
+    descLabel.TextXAlignment = Enum.TextXAlignment.Left
+    descLabel.TextYAlignment = Enum.TextYAlignment.Top
+    descLabel.TextWrapped = true
+    descLabel.ZIndex = 2
+    descLabel.Parent = card
 
-    local stStroke = Instance.new("UIStroke", snToggle)
-    stStroke.Color = DefaultBorder
-    stStroke.Thickness = 1
+    local enabled = SNIPE.active
+    local toggle = Instance.new("TextButton")
+    toggle.Name = "ToggleButton"
+    toggle.Size = UDim2.new(0, 24, 0, 24)
+    toggle.AnchorPoint = Vector2.new(1, 0.5)
+    toggle.Position = UDim2.new(1, -10, 0.5, 0)
+    toggle.BackgroundColor3 = enabled
+        and Color3.fromRGB(246, 246, 250)
+        or Color3.fromRGB(38, 38, 46)
+    toggle.BorderSizePixel = 0
+    toggle.Text = enabled and "✓" or ""
+    toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
+    toggle.Font = Enum.Font.GothamBlack
+    toggle.TextSize = 16
+    toggle.AutoButtonColor = false
+    toggle.ZIndex = 5
+    toggle.Parent = card
 
-    local snKnob = Instance.new("Frame")
-    snKnob.Size = UDim2.new(0, 20, 0, 20)
-    snKnob.Position = isSnipeOn and UDim2.new(1, -24, 0.5, -10) or UDim2.new(0, 4, 0.5, -10)
-    snKnob.BackgroundColor3 = isSnipeOn and Colors.Text or Colors.SubText
-    snKnob.Parent = snToggle
-    Instance.new("UICorner", snKnob).CornerRadius = UDim.new(0, 4)
+    local toggleCorner = Instance.new("UICorner")
+    toggleCorner.CornerRadius = UDim.new(0, 6)
+    toggleCorner.Parent = toggle
 
-    snToggle.MouseButton1Click:Connect(function()
-        if not SNIPE.active then
+    local toggleStroke = Instance.new("UIStroke")
+    toggleStroke.Color = enabled
+        and Color3.fromRGB(246, 246, 250)
+        or Color3.fromRGB(100, 100, 112)
+    toggleStroke.Thickness = 1.25
+    toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    toggleStroke.Parent = toggle
+    registerBorder(toggleStroke)
+
+    toggle.MouseButton1Click:Connect(function()
+        local isOn = not SNIPE.active
+        
+        if isOn then
             local ok, err = startSnipe()
             if not ok then
-                snDesc.Text = "⚠ " .. err
-                snDesc.TextColor3 = Colors.Red
+                descLabel.Text = "⚠ " .. err
+                descLabel.TextColor3 = Colors.Red
                 task.wait(2)
-                snDesc.Text = "Hook Auto Snipe terpisah"
-                snDesc.TextColor3 = Colors.SubText
+                descLabel.Text = "Hook Auto Snipe terpisah"
+                descLabel.TextColor3 = Colors.SubText
                 return
             end
-            snDesc.Text = "AKTIF"
-            snDesc.TextColor3 = Color3.fromRGB(100, 255, 150)
-            TweenService:Create(snToggle, TweenInfo.new(0.2), { BackgroundColor3 = ThemeColors[ActiveTheme].border }):Play()
-            TweenService:Create(snKnob, TweenInfo.new(0.2), { Position = UDim2.new(1, -24, 0.5, -10), BackgroundColor3 = Colors.Text }):Play()
+            descLabel.Text = "AKTIF"
+            descLabel.TextColor3 = Color3.fromRGB(100, 255, 150)
         else
             stopSnipe()
-            snDesc.Text = "Hook Auto Snipe terpisah"
-            snDesc.TextColor3 = Colors.SubText
-            TweenService:Create(snToggle, TweenInfo.new(0.2), { BackgroundColor3 = Colors.Panel }):Play()
-            TweenService:Create(snKnob, TweenInfo.new(0.2), { Position = UDim2.new(0, 4, 0.5, -10), BackgroundColor3 = Colors.SubText }):Play()
+            descLabel.Text = "Hook Auto Snipe terpisah"
+            descLabel.TextColor3 = Colors.SubText
         end
+
+        toggle.Text = isOn and "✓" or ""
+        toggle.BackgroundColor3 = isOn
+            and Color3.fromRGB(246, 246, 250)
+            or Color3.fromRGB(38, 38, 46)
+        toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
+        toggleStroke.Color = isOn
+            and Color3.fromRGB(246, 246, 250)
+            or Color3.fromRGB(100, 100, 112)
     end)
 end
 
