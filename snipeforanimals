@@ -3781,7 +3781,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE & UI (FARM TAB STYLE)
+-- AUTO SNIPE CORE (MESIN PENEMBAK)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
@@ -3844,28 +3844,18 @@ local function norm(s)
     return "Common"
 end
 
--- DETEKSI RARITY SUPER KUAT (Bisa baca nested table & ID angka)
-local RARITY_FIELDS = {
-    "Rarity","_Rarity","RarityName","RarityId","RarityType",
-    "Tier","_Tier","TierName","Grade","_Grade","Rank",
-    "Type","_Type","Class","_Class","RarityIndex","RarityValue",
-    "Stars","Star","Quality","Element","_Element"
-}
+local RARITY_FIELDS = {"Rarity","_Rarity","RarityName","RarityId","RarityType","Tier","_Tier","TierName","Grade","_Grade","Rank","Type","_Type","Class","_Class","RarityIndex","RarityValue","Stars","Star","Quality","Element","_Element"}
 local function getRarity(animal)
     if type(animal) ~= "table" then return "Common" end
-    
     for _, f in ipairs(RARITY_FIELDS) do
         local v = animal[f]
         if v ~= nil and v ~= "" then
             if type(v) == "table" then
                 if v.Name then return norm(v.Name) end
                 if v.Value then return norm(v.Value) end
-            else
-                return norm(v)
-            end
+            else return norm(v) end
         end
     end
-    
     for _, container in ipairs({"Data","Info","Stats","Metadata","Details"}) do
         local t = animal[container]
         if type(t) == "table" then
@@ -3874,12 +3864,9 @@ local function getRarity(animal)
             end
         end
     end
-    
     for k, v in pairs(animal) do
         if type(k) == "string" and (k:lower():find("rar") or k:lower():find("tier") or k:lower():find("rank")) then
-            if type(v) == "string" or type(v) == "number" then
-                return norm(v)
-            end
+            if type(v) == "string" or type(v) == "number" then return norm(v) end
         end
     end
     return "Common"
@@ -3907,7 +3894,8 @@ local function connectWatch()
                 for _, animal in pairs(arg) do
                     if type(animal) == "table" and animal.Id then
                         local az = animal.Zone or animal._Zone
-                        if not az or selectedZones[az] then
+                        local azStr = "Zona " .. tostring(az)
+                        if not az or selectedZones[azStr] then
                             local rar = SNIPE.rarityCache[animal.Id] or getRarity(animal)
                             SNIPE.rarityCache[animal.Id] = rar
                             if shouldFire(rar) then fireAnimal(animal.Id) end
@@ -3921,7 +3909,9 @@ end
 
 local function getZonesArr()
     local arr = {}
-    for i = 1, 18 do if selectedZones[i] then arr[#arr+1] = i end end
+    for i = 1, 18 do 
+        if selectedZones["Zona " .. i] then arr[#arr+1] = i end 
+    end
     return arr
 end
 
@@ -3962,322 +3952,388 @@ local function stopSnipe()
 end
 
 -- ============================================================
--- UI PANEL FARM (PERSIS SCREENSHOT)
+-- PANEL FARM / SNIPER (PERSIS KODE ASLI KAMU)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
+    local order = 1
 
-    local activeDrop = nil
-    local activeBack = nil
-    local function closeDropdown()
-        if activeDrop then activeDrop:Destroy(); activeDrop = nil end
-        if activeBack then activeBack:Destroy(); activeBack = nil end
+    -- 1. FARM (SELECT ZONE)
+    createUiOnlySectionLabel("FARM", order); order += 1
+    
+    local dropdownRow = Instance.new("Frame")
+    dropdownRow.Name = "Dropdown_SelectZone"
+    dropdownRow.Size = UDim2.new(1, -10, 0, 42)
+    dropdownRow.BackgroundColor3 = Colors.Slot
+    dropdownRow.BorderSizePixel = 0
+    dropdownRow.LayoutOrder = order; order += 1
+    dropdownRow.Parent = Scroll
+    Instance.new("UICorner", dropdownRow).CornerRadius = UDim.new(0, 6)
+    
+    local drStroke = Instance.new("UIStroke", dropdownRow)
+    drStroke.Color = ThemeColors[ActiveTheme].border
+    drStroke.Thickness = 1
+    drStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    drStroke.Parent = dropdownRow
+    registerBorder(drStroke)
+
+    local drTitle = Instance.new("TextLabel")
+    drTitle.Size = UDim2.new(1, -145, 0, 16)
+    drTitle.Position = UDim2.new(0, 10, 0, 6)
+    drTitle.BackgroundTransparency = 1
+    drTitle.Text = "Select Zone"
+    drTitle.TextColor3 = Colors.Text
+    drTitle.Font = Enum.Font.GothamMedium
+    drTitle.TextSize = 11
+    drTitle.TextXAlignment = Enum.TextXAlignment.Left
+    drTitle.Parent = dropdownRow
+
+    local drDesc = Instance.new("TextLabel")
+    drDesc.Size = UDim2.new(1, -145, 0, 12)
+    drDesc.Position = UDim2.new(0, 10, 0, 22)
+    drDesc.BackgroundTransparency = 1
+    drDesc.Text = "Pilih satu atau beberapa zona"
+    drDesc.TextColor3 = Colors.SubText
+    drDesc.Font = Enum.Font.Gotham
+    drDesc.TextSize = 9
+    drDesc.TextXAlignment = Enum.TextXAlignment.Left
+    drDesc.Parent = dropdownRow
+
+    local dropBox = Instance.new("TextButton")
+    dropBox.Name = "SelectZoneButton"
+    dropBox.Size = UDim2.new(0, 125, 0, 24)
+    dropBox.Position = UDim2.new(1, -135, 0.5, -12)
+    dropBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+    dropBox.BorderSizePixel = 0
+    dropBox.TextColor3 = Colors.Text
+    dropBox.Font = Enum.Font.Gotham
+    dropBox.TextSize = 10
+    dropBox.AutoButtonColor = false
+    dropBox.Parent = dropdownRow
+    Instance.new("UICorner", dropBox).CornerRadius = UDim.new(0, 5)
+
+    local popup = Instance.new("Frame")
+    popup.Name = "Popup_SelectZone"
+    popup.Size = UDim2.new(0, 125, 0, 0)
+    popup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+    popup.BorderSizePixel = 0
+    popup.Visible = false
+    popup.ZIndex = 100
+    popup.ClipsDescendants = true
+    popup.Parent = PopupLayer
+    Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 5)
+    
+    local popupStroke = Instance.new("UIStroke", popup)
+    popupStroke.Color = Colors.Stroke
+    popupStroke.Thickness = 1
+    popupStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    popupStroke.Parent = popup
+
+    local popupScroll = Instance.new("ScrollingFrame")
+    popupScroll.Name = "ZoneOptionsScroll"
+    popupScroll.Size = UDim2.new(1, 0, 1, 0)
+    popupScroll.BackgroundTransparency = 1
+    popupScroll.BorderSizePixel = 0
+    popupScroll.ScrollBarThickness = 4
+    popupScroll.ScrollBarImageColor3 = Color3.fromRGB(190, 190, 198)
+    popupScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    popupScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    popupScroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
+    popupScroll.ZIndex = 101
+    popupScroll.Parent = popup
+
+    local popupList = Instance.new("UIListLayout", popupScroll)
+    popupList.SortOrder = Enum.SortOrder.LayoutOrder
+    popupList.Padding = UDim.new(0, 3)
+
+    local popupPad = Instance.new("UIPadding", popupScroll)
+    popupPad.PaddingTop = UDim.new(0, 5)
+    popupPad.PaddingBottom = UDim.new(0, 5)
+    popupPad.PaddingLeft = UDim.new(0, 5)
+    popupPad.PaddingRight = UDim.new(0, 5)
+
+    local isOpen = false
+    local zoneList = {"None"}
+    for zoneIndex = 1, 18 do table.insert(zoneList, "Zona " .. zoneIndex) end
+
+    local function updateZoneDisplay()
+        local count = 0
+        for _, isSelected in pairs(selectedZones) do if isSelected then count += 1 end end
+        dropBox.Text = (count == 0) and "Pilih Zona" or (tostring(count) .. " Zona dipilih")
     end
 
-    local function makeHeader(text, order)
-        local lbl = Instance.new("TextLabel")
-        lbl.Size = UDim2.new(1, 0, 0, 18)
-        lbl.BackgroundTransparency = 1
-        lbl.Text = text
-        lbl.TextColor3 = Colors.SubText
-        lbl.Font = Enum.Font.GothamBold
-        lbl.TextSize = 10
-        lbl.TextXAlignment = Enum.TextXAlignment.Left
-        lbl.LayoutOrder = order
-        lbl.Parent = Scroll
-        return lbl
-    end
+    local function refreshZonePopup()
+        for _, child in ipairs(popupScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
+        for index, zoneName in ipairs(zoneList) do
+            local isSelected = (zoneName == "None") and (next(selectedZones) == nil) or (selectedZones[zoneName] == true)
+            local item = Instance.new("TextButton")
+            item.Size = UDim2.new(1, -6, 0, 27)
+            item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
+            item.BackgroundTransparency = isSelected and 0 or 1
+            item.Text = (isSelected and "✓  " or "    ") .. zoneName
+            item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
+            item.Font = Enum.Font.GothamMedium
+            item.TextSize = 10
+            item.TextXAlignment = Enum.TextXAlignment.Left
+            item.AutoButtonColor = false
+            item.LayoutOrder = index
+            item.ZIndex = 102
+            item.Parent = popupScroll
+            Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
+            Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
 
-    local function createDropdown(btnRef, isZona)
-        if activeDrop then
-            closeDropdown()
-            return
-        end
-
-        -- Background penutup (klik di luar = tutup)
-        local back = Instance.new("TextButton")
-        back.Size = UDim2.new(1,0,1,0)
-        back.BackgroundTransparency = 1
-        back.Text = ""
-        back.ZIndex = 400
-        back.Parent = PopupLayer
-        back.MouseButton1Click:Connect(closeDropdown)
-        activeBack = back
-
-        -- Panel Dropdown
-        local drop = Instance.new("Frame")
-        drop.Size = UDim2.new(0, 140, 0, 180)
-        drop.BackgroundColor3 = Colors.Panel
-        drop.BorderSizePixel = 0
-        drop.ZIndex = 500
-        drop.ClipsDescendants = true
-        drop.Parent = PopupLayer
-        
-        -- Posisi melayang tepat di bawah tombol
-        local px = btnRef.AbsolutePosition.X - PopupLayer.AbsolutePosition.X + btnRef.AbsoluteSize.X - 140
-        local py = btnRef.AbsolutePosition.Y - PopupLayer.AbsolutePosition.Y + btnRef.AbsoluteSize.Y + 2
-        drop.Position = UDim2.new(0, px, 0, py)
-        
-        Instance.new("UICorner", drop).CornerRadius = UDim.new(0, 6)
-        local dStroke = Instance.new("UIStroke", drop)
-        dStroke.Color = DefaultBorder
-
-        local scr = Instance.new("ScrollingFrame")
-        scr.Size = UDim2.new(1, -4, 1, -4)
-        scr.Position = UDim2.new(0, 2, 0, 2)
-        scr.BackgroundTransparency = 1
-        scr.BorderSizePixel = 0
-        scr.ScrollBarThickness = 2
-        scr.ScrollBarImageColor3 = Colors.Stroke
-        scr.ZIndex = 501
-        scr.Parent = drop
-        
-        local lay = Instance.new("UIListLayout", scr)
-        lay.Padding = UDim.new(0, 2)
-        lay.SortOrder = Enum.SortOrder.LayoutOrder
-
-        local function refreshList()
-            for _, c in pairs(scr:GetChildren()) do
-                if c:IsA("TextButton") then c:Destroy() end
-            end
-            
-            if isZona then
-                local noneBtn = Instance.new("TextButton")
-                noneBtn.Size = UDim2.new(1, -4, 0, 26)
-                noneBtn.BackgroundColor3 = (#getZonesArr() == 0) and Colors.SlotHover or Colors.Panel
-                noneBtn.Text = (#getZonesArr() == 0) and "✓ None" or "None"
-                noneBtn.TextColor3 = Colors.Text
-                noneBtn.Font = Enum.Font.Gotham
-                noneBtn.TextSize = 10
-                noneBtn.TextXAlignment = Enum.TextXAlignment.Left
-                noneBtn.ZIndex = 502
-                noneBtn.Parent = scr
-                Instance.new("UIPadding", noneBtn).PaddingLeft = UDim.new(0, 8)
-                noneBtn.MouseButton1Click:Connect(function()
-                    for i = 1, 18 do selectedZones[i] = nil end
-                    refreshList()
-                    updateBtnTexts()
-                end)
-
-                for i = 1, 18 do
-                    local b = Instance.new("TextButton")
-                    b.Size = UDim2.new(1, -4, 0, 26)
-                    b.BackgroundColor3 = selectedZones[i] and Colors.SlotHover or Colors.Panel
-                    b.Text = (selectedZones[i] and "✓ " or "") .. "Zona " .. i
-                    b.TextColor3 = Colors.Text
-                    b.Font = Enum.Font.Gotham
-                    b.TextSize = 10
-                    b.TextXAlignment = Enum.TextXAlignment.Left
-                    b.ZIndex = 502
-                    b.Parent = scr
-                    Instance.new("UIPadding", b).PaddingLeft = UDim.new(0, 8)
-                    b.MouseButton1Click:Connect(function()
-                        selectedZones[i] = (not selectedZones[i]) or nil
-                        refreshList()
-                        updateBtnTexts()
-                    end)
-                end
-            else
-                for i, rar in ipairs(RARITY_LIST) do
-                    local b = Instance.new("TextButton")
-                    b.Size = UDim2.new(1, -4, 0, 26)
-                    b.BackgroundColor3 = SNIPE.rarities[rar] and Colors.SlotHover or Colors.Panel
-                    b.Text = (SNIPE.rarities[rar] and "✓ " or "") .. rar
-                    b.TextColor3 = SNIPE.rarities[rar] and (RARITY_COLORS[rar] or Colors.Text) or Colors.Text
-                    b.Font = Enum.Font.Gotham
-                    b.TextSize = 10
-                    b.TextXAlignment = Enum.TextXAlignment.Left
-                    b.ZIndex = 502
-                    b.Parent = scr
-                    Instance.new("UIPadding", b).PaddingLeft = UDim.new(0, 8)
-                    b.MouseButton1Click:Connect(function()
-                        SNIPE.rarities[rar] = (not SNIPE.rarities[rar]) or nil
-                        refreshList()
-                        updateBtnTexts()
-                    end)
-                end
-            end
-        end
-        refreshList()
-        activeDrop = drop
-    end
-
-    local btnZoneRef, btnRarRef
-    local function updateBtnTexts()
-        if btnZoneRef then
-            local zCount = #getZonesArr()
-            if zCount == 0 then
-                btnZoneRef.Text = "Pilih Zona"
-                btnZoneRef.TextColor3 = Colors.Text
-            else
-                btnZoneRef.Text = zCount .. " Zona"
-                btnZoneRef.TextColor3 = ThemeColors[ActiveTheme].border
-            end
-        end
-        if btnRarRef then
-            local rCount = 0
-            for _, v in pairs(SNIPE.rarities) do if v then rCount = rCount + 1 end end
-            if rCount == 0 then
-                btnRarRef.Text = "Pilih"
-                btnRarRef.TextColor3 = Colors.Text
-            else
-                btnRarRef.Text = rCount .. " Rarity"
-                btnRarRef.TextColor3 = ThemeColors[ActiveTheme].border
-            end
-        end
-    end
-
-    local function makeCard(title, subtitle, btnText, order, onClick)
-        local card = Instance.new("Frame")
-        card.Size = UDim2.new(1, 0, 0, 54)
-        card.BackgroundColor3 = Colors.Slot
-        card.BorderSizePixel = 0
-        card.LayoutOrder = order
-        card.Parent = Scroll
-        Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
-        local stroke = Instance.new("UIStroke", card)
-        stroke.Color = DefaultBorder
-        stroke.Thickness = 1
-        
-        local t = Instance.new("TextLabel")
-        t.Size = UDim2.new(1, -110, 0, 16)
-        t.Position = UDim2.new(0, 12, 0, 8)
-        t.BackgroundTransparency = 1
-        t.Text = title
-        t.TextColor3 = Colors.Text
-        t.Font = Enum.Font.GothamBold
-        t.TextSize = 12
-        t.TextXAlignment = Enum.TextXAlignment.Left
-        t.Parent = card
-        
-        local s = Instance.new("TextLabel")
-        s.Size = UDim2.new(1, -110, 0, 14)
-        s.Position = UDim2.new(0, 12, 0, 26)
-        s.BackgroundTransparency = 1
-        s.Text = subtitle
-        s.TextColor3 = Colors.SubText
-        s.Font = Enum.Font.Gotham
-        s.TextSize = 9
-        s.TextXAlignment = Enum.TextXAlignment.Left
-        s.Parent = card
-
-        if btnText then
-            local btn = Instance.new("TextButton")
-            btn.Size = UDim2.new(0, 90, 0, 28)
-            btn.Position = UDim2.new(1, -102, 0.5, -14)
-            btn.BackgroundColor3 = Colors.Panel
-            btn.Text = btnText
-            btn.TextColor3 = Colors.Text
-            btn.Font = Enum.Font.GothamBold
-            btn.TextSize = 10
-            btn.AutoButtonColor = false
-            btn.Parent = card
-            Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
-            local bStroke = Instance.new("UIStroke", btn)
-            bStroke.Color = DefaultBorder
-            
-            btn.MouseButton1Click:Connect(function()
-                if onClick then onClick(btn) end
+            item.MouseButton1Click:Connect(function()
+                if zoneName == "None" then table.clear(selectedZones)
+                else selectedZones[zoneName] = not selectedZones[zoneName] or nil end
+                updateZoneDisplay()
+                refreshZonePopup()
             end)
-            return card, s, btn
         end
-        return card, s, nil
     end
 
-    -- 1. FARM
-    makeHeader("FARM", 1)
-    local _, _, zBtn = makeCard("Select Zone", "Pilih satu atau beberapa zona", "Pilih Zona", 2, function(btn)
-        createDropdown(btn, true)
+    dropBox.MouseButton1Click:Connect(function()
+        isOpen = not isOpen
+        if isOpen then
+            refreshZonePopup()
+            local absPos = dropBox.AbsolutePosition
+            local absSize = dropBox.AbsoluteSize
+            local layerPos = PopupLayer.AbsolutePosition
+            popup.Position = UDim2.new(0, absPos.X - layerPos.X - 3, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
+            popup.Visible = true
+            popup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
+            popupScroll.CanvasPosition = Vector2.new(0, 0)
+        else
+            popup.Visible = false
+            popup.Size = UDim2.new(0, 125, 0, 0)
+        end
     end)
-    btnZoneRef = zBtn
+    updateZoneDisplay()
 
-    -- 2. RARITY
-    makeHeader("RARITY", 3)
-    local _, _, rBtn = makeCard("Select Rarty", "Pilih rarity", "Pilih", 4, function(btn)
-        createDropdown(btn, false)
+    -- 2. RARITY (SELECT RARTY)
+    createUiOnlySectionLabel("RARITY", order); order += 1
+    
+    local rarRow = Instance.new("Frame")
+    rarRow.Size = UDim2.new(1, -10, 0, 42)
+    rarRow.BackgroundColor3 = Colors.Slot
+    rarRow.BorderSizePixel = 0
+    rarRow.LayoutOrder = order; order += 1
+    rarRow.Parent = Scroll
+    Instance.new("UICorner", rarRow).CornerRadius = UDim.new(0, 6)
+    local rrStroke = Instance.new("UIStroke", rarRow)
+    rrStroke.Color = ThemeColors[ActiveTheme].border
+    rrStroke.Thickness = 1
+    rrStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    rrStroke.Parent = rarRow
+    registerBorder(rrStroke)
+
+    local rrTitle = Instance.new("TextLabel")
+    rrTitle.Size = UDim2.new(1, -145, 0, 16)
+    rrTitle.Position = UDim2.new(0, 10, 0, 6)
+    rrTitle.BackgroundTransparency = 1
+    rrTitle.Text = "Select Rarty"
+    rrTitle.TextColor3 = Colors.Text
+    rrTitle.Font = Enum.Font.GothamMedium
+    rrTitle.TextSize = 11
+    rrTitle.TextXAlignment = Enum.TextXAlignment.Left
+    rrTitle.Parent = rarRow
+
+    local rrDesc = Instance.new("TextLabel")
+    rrDesc.Size = UDim2.new(1, -145, 0, 12)
+    rrDesc.Position = UDim2.new(0, 10, 0, 22)
+    rrDesc.BackgroundTransparency = 1
+    rrDesc.Text = "Pilih rarity"
+    rrDesc.TextColor3 = Colors.SubText
+    rrDesc.Font = Enum.Font.Gotham
+    rrDesc.TextSize = 9
+    rrDesc.TextXAlignment = Enum.TextXAlignment.Left
+    rrDesc.Parent = rarRow
+
+    local rarBox = Instance.new("TextButton")
+    rarBox.Size = UDim2.new(0, 125, 0, 24)
+    rarBox.Position = UDim2.new(1, -135, 0.5, -12)
+    rarBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+    rarBox.BorderSizePixel = 0
+    rarBox.TextColor3 = Colors.Text
+    rarBox.Font = Enum.Font.Gotham
+    rarBox.TextSize = 10
+    rarBox.AutoButtonColor = false
+    rarBox.Parent = rarRow
+    Instance.new("UICorner", rarBox).CornerRadius = UDim.new(0, 5)
+
+    local rarPopup = Instance.new("Frame")
+    rarPopup.Size = UDim2.new(0, 125, 0, 0)
+    rarPopup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+    rarPopup.BorderSizePixel = 0
+    rarPopup.Visible = false
+    rarPopup.ZIndex = 100
+    rarPopup.ClipsDescendants = true
+    rarPopup.Parent = PopupLayer
+    Instance.new("UICorner", rarPopup).CornerRadius = UDim.new(0, 5)
+    
+    local rpStroke = Instance.new("UIStroke", rarPopup)
+    rpStroke.Color = Colors.Stroke
+    rpStroke.Thickness = 1
+    rpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    rpStroke.Parent = rarPopup
+
+    local rarScroll = Instance.new("ScrollingFrame")
+    rarScroll.Size = UDim2.new(1, 0, 1, 0)
+    rarScroll.BackgroundTransparency = 1
+    rarScroll.BorderSizePixel = 0
+    rarScroll.ScrollBarThickness = 4
+    rarScroll.ScrollBarImageColor3 = Color3.fromRGB(190, 190, 198)
+    rarScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    rarScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    rarScroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
+    rarScroll.ZIndex = 101
+    rarScroll.Parent = rarPopup
+
+    local rarList = Instance.new("UIListLayout", rarScroll)
+    rarList.SortOrder = Enum.SortOrder.LayoutOrder
+    rarList.Padding = UDim.new(0, 3)
+
+    local rarPad = Instance.new("UIPadding", rarScroll)
+    rarPad.PaddingTop = UDim.new(0, 5)
+    rarPad.PaddingBottom = UDim.new(0, 5)
+    rarPad.PaddingLeft = UDim.new(0, 5)
+    rarPad.PaddingRight = UDim.new(0, 5)
+
+    local rarOpen = false
+    
+    local function updateRarDisplay()
+        local count = 0
+        for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
+        rarBox.Text = (count == 0) and "Pilih" or (tostring(count) .. " Rarity")
+    end
+
+    local function refreshRarPopup()
+        for _, child in ipairs(rarScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
+        for index, rarName in ipairs(RARITY_LIST) do
+            local isSelected = SNIPE.rarities[rarName] == true
+            local item = Instance.new("TextButton")
+            item.Size = UDim2.new(1, -6, 0, 27)
+            item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
+            item.BackgroundTransparency = isSelected and 0 or 1
+            item.Text = (isSelected and "✓  " or "    ") .. rarName
+            item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
+            item.Font = Enum.Font.GothamMedium
+            item.TextSize = 10
+            item.TextXAlignment = Enum.TextXAlignment.Left
+            item.AutoButtonColor = false
+            item.LayoutOrder = index
+            item.ZIndex = 102
+            item.Parent = rarScroll
+            Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
+            Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
+
+            item.MouseButton1Click:Connect(function()
+                SNIPE.rarities[rarName] = not SNIPE.rarities[rarName] or nil
+                updateRarDisplay()
+                refreshRarPopup()
+            end)
+        end
+    end
+
+    rarBox.MouseButton1Click:Connect(function()
+        rarOpen = not rarOpen
+        if rarOpen then
+            refreshRarPopup()
+            local absPos = rarBox.AbsolutePosition
+            local absSize = rarBox.AbsoluteSize
+            local layerPos = PopupLayer.AbsolutePosition
+            rarPopup.Position = UDim2.new(0, absPos.X - layerPos.X - 3, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
+            rarPopup.Visible = true
+            rarPopup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
+            rarScroll.CanvasPosition = Vector2.new(0, 0)
+        else
+            rarPopup.Visible = false
+            rarPopup.Size = UDim2.new(0, 125, 0, 0)
+        end
     end)
-    btnRarRef = rBtn
+    updateRarDisplay()
 
-    -- 3. AUTO SNIPE
-    makeHeader("AUTO SNIPE", 5)
-    local snipeCard = Instance.new("Frame")
-    snipeCard.Size = UDim2.new(1, 0, 0, 54)
-    snipeCard.BackgroundColor3 = Colors.Slot
-    snipeCard.BorderSizePixel = 0
-    snipeCard.LayoutOrder = 6
-    snipeCard.Parent = Scroll
-    Instance.new("UICorner", snipeCard).CornerRadius = UDim.new(0, 6)
-    local scStroke = Instance.new("UIStroke", snipeCard)
-    scStroke.Color = DefaultBorder
-    scStroke.Thickness = 1
+    -- 3. AUTO SNIPE (TOGGLE)
+    createUiOnlySectionLabel("AUTO SNIPE", order); order += 1
 
-    local scTitle = Instance.new("TextLabel")
-    scTitle.Size = UDim2.new(1, -80, 0, 16)
-    scTitle.Position = UDim2.new(0, 12, 0, 8)
-    scTitle.BackgroundTransparency = 1
-    scTitle.Text = "Auto Snipe"
-    scTitle.TextColor3 = Colors.Text
-    scTitle.Font = Enum.Font.GothamBold
-    scTitle.TextSize = 12
-    scTitle.TextXAlignment = Enum.TextXAlignment.Left
-    scTitle.Parent = snipeCard
+    local snipeRow = Instance.new("Frame")
+    snipeRow.Size = UDim2.new(1, -10, 0, 42)
+    snipeRow.BackgroundColor3 = Colors.Slot
+    snipeRow.BorderSizePixel = 0
+    snipeRow.LayoutOrder = order; order += 1
+    snipeRow.Parent = Scroll
+    Instance.new("UICorner", snipeRow).CornerRadius = UDim.new(0, 6)
+    local snStroke = Instance.new("UIStroke", snipeRow)
+    snStroke.Color = ThemeColors[ActiveTheme].border
+    snStroke.Thickness = 1
+    snStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    snStroke.Parent = snipeRow
+    registerBorder(snStroke)
 
-    local scSub = Instance.new("TextLabel")
-    scSub.Size = UDim2.new(1, -80, 0, 14)
-    scSub.Position = UDim2.new(0, 12, 0, 26)
-    scSub.BackgroundTransparency = 1
-    scSub.Text = "Hook Auto Snipe terpisah"
-    scSub.TextColor3 = Colors.SubText
-    scSub.Font = Enum.Font.Gotham
-    scSub.TextSize = 9
-    scSub.TextXAlignment = Enum.TextXAlignment.Left
-    scSub.Parent = snipeCard
+    local snTitle = Instance.new("TextLabel")
+    snTitle.Size = UDim2.new(1, -145, 0, 16)
+    snTitle.Position = UDim2.new(0, 10, 0, 6)
+    snTitle.BackgroundTransparency = 1
+    snTitle.Text = "Auto Snipe"
+    snTitle.TextColor3 = Colors.Text
+    snTitle.Font = Enum.Font.GothamMedium
+    snTitle.TextSize = 11
+    snTitle.TextXAlignment = Enum.TextXAlignment.Left
+    snTitle.Parent = snipeRow
 
-    local toggle = Instance.new("TextButton")
-    toggle.Size = UDim2.new(0, 44, 0, 22)
-    toggle.Position = UDim2.new(1, -56, 0.5, -11)
-    toggle.BackgroundColor3 = Colors.Panel
-    toggle.Text = ""
-    toggle.AutoButtonColor = false
-    toggle.Parent = snipeCard
-    Instance.new("UICorner", toggle).CornerRadius = UDim.new(1, 0)
-    local tgStroke = Instance.new("UIStroke", toggle)
-    tgStroke.Color = DefaultBorder
-    tgStroke.Thickness = 1
+    local snDesc = Instance.new("TextLabel")
+    snDesc.Size = UDim2.new(1, -145, 0, 12)
+    snDesc.Position = UDim2.new(0, 10, 0, 22)
+    snDesc.BackgroundTransparency = 1
+    snDesc.Text = "Hook Auto Snipe terpisah"
+    snDesc.TextColor3 = Colors.SubText
+    snDesc.Font = Enum.Font.Gotham
+    snDesc.TextSize = 9
+    snDesc.TextXAlignment = Enum.TextXAlignment.Left
+    snDesc.Parent = snipeRow
 
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.new(0, 16, 0, 16)
-    knob.Position = UDim2.new(0, 3, 0.5, -8)
-    knob.BackgroundColor3 = Colors.Text
-    knob.Parent = toggle
-    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+    local snToggle = Instance.new("TextButton")
+    snToggle.Size = UDim2.new(0, 44, 0, 22)
+    snToggle.Position = UDim2.new(1, -56, 0.5, -11)
+    snToggle.BackgroundColor3 = Colors.Panel
+    snToggle.Text = ""
+    snToggle.AutoButtonColor = false
+    snToggle.Parent = snipeRow
+    Instance.new("UICorner", snToggle).CornerRadius = UDim.new(1, 0)
+    local stStroke = Instance.new("UIStroke", snToggle)
+    stStroke.Color = DefaultBorder
+    stStroke.Thickness = 1
 
-    toggle.MouseButton1Click:Connect(function()
+    local snKnob = Instance.new("Frame")
+    snKnob.Size = UDim2.new(0, 16, 0, 16)
+    snKnob.Position = UDim2.new(0, 3, 0.5, -8)
+    snKnob.BackgroundColor3 = Colors.Text
+    snKnob.Parent = snToggle
+    Instance.new("UICorner", snKnob).CornerRadius = UDim.new(1, 0)
+
+    snToggle.MouseButton1Click:Connect(function()
         if not SNIPE.active then
             local ok, err = startSnipe()
             if not ok then
-                scSub.Text = "⚠ " .. err
-                scSub.TextColor3 = Colors.Red
+                snDesc.Text = "⚠ " .. err
+                snDesc.TextColor3 = Colors.Red
                 task.wait(2)
-                scSub.Text = "Hook Auto Snipe terpisah"
-                scSub.TextColor3 = Colors.SubText
+                snDesc.Text = "Hook Auto Snipe terpisah"
+                snDesc.TextColor3 = Colors.SubText
                 return
             end
-            scSub.Text = "AKTIF"
-            scSub.TextColor3 = Color3.fromRGB(100, 255, 150)
-            TweenService:Create(toggle, TweenInfo.new(0.2), { BackgroundColor3 = ThemeColors[ActiveTheme].border }):Play()
-            TweenService:Create(knob, TweenInfo.new(0.2), { Position = UDim2.new(1, -19, 0.5, -8) }):Play()
+            snDesc.Text = "AKTIF"
+            snDesc.TextColor3 = Color3.fromRGB(100, 255, 150)
+            TweenService:Create(snToggle, TweenInfo.new(0.2), { BackgroundColor3 = ThemeColors[ActiveTheme].border }):Play()
+            TweenService:Create(snKnob, TweenInfo.new(0.2), { Position = UDim2.new(1, -19, 0.5, -8) }):Play()
         else
             stopSnipe()
-            scSub.Text = "Hook Auto Snipe terpisah"
-            scSub.TextColor3 = Colors.SubText
-            TweenService:Create(toggle, TweenInfo.new(0.2), { BackgroundColor3 = Colors.Panel }):Play()
-            TweenService:Create(knob, TweenInfo.new(0.2), { Position = UDim2.new(0, 3, 0.5, -8) }):Play()
+            snDesc.Text = "Hook Auto Snipe terpisah"
+            snDesc.TextColor3 = Colors.SubText
+            TweenService:Create(snToggle, TweenInfo.new(0.2), { BackgroundColor3 = Colors.Panel }):Play()
+            TweenService:Create(snKnob, TweenInfo.new(0.2), { Position = UDim2.new(0, 3, 0.5, -8) }):Play()
         end
     end)
-    
-    updateBtnTexts()
 end
 
--- Hapus pemanggilan tombol lama, lalu daftarkan yang baru
+-- Daftarkan tombol Sniper (angka 1 = urutan paling atas)
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
