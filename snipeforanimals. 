@@ -181,7 +181,39 @@ local uiOnlyToggles = {
     implementasi aksi game/RemoteEvent untuk fitur-fitur di bawah.
 ============================================================]]
 local FeatureHooks = {
-    autoSnipe          = { on = nil, off = nil, select = nil },
+    autoSnipe = {
+        on = function()
+            -- Masukkan kode untuk menyalakan Auto Snipe di sini
+            print("Auto Snipe Diaktifkan!")
+        end,
+        off = function()
+            -- Masukkan kode untuk mematikan Auto Snipe di sini
+            print("Auto Snipe Dimatikan!")
+        end,
+        select = nil
+    },
+    selectedRarty = { 
+        select = function(value)
+            -- Masukkan kode pilihan rarity di sini
+            print("Rarity dipilih:", value)
+        end 
+    },
+    selectedLockTargetPet = { select = nil },
+    autoIndex = { on = nil, off = nil, select = nil },
+    selectedZones = { 
+        select = function(zonesTable)
+            -- Masukkan kode pilihan zona di sini
+        end 
+    },
+    autoBuyWeapon = { on = nil, off = nil },
+    autoUpgradeBase = { on = nil, off = nil },
+    autoBuyTraining = { on = nil, off = nil },
+    autoTrainX2Boost = { on = nil, off = nil },
+    autoEquipBestPet = { on = nil, off = nil },
+    autoSellAll = { on = nil, off = nil },
+    selectedPetsToSell = { select = nil },
+}
+
     selectedRarty      = { select = nil },
     selectedLockTargetPet = { select = nil },
     autoIndex          = { on = nil, off = nil, select = nil },
