@@ -3781,7 +3781,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE & UI (PERSIS SEPERTI TAB FARM)
+-- AUTO SNIPE CORE & UI (FARM TAB STYLE)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
@@ -3844,7 +3844,7 @@ local function norm(s)
     return "Common"
 end
 
--- FIX BUG RARITY: Deteksi super kuat (Bisa baca nested table & ID angka)
+-- DETEKSI RARITY SUPER KUAT (Bisa baca nested table & ID angka)
 local RARITY_FIELDS = {
     "Rarity","_Rarity","RarityName","RarityId","RarityType",
     "Tier","_Tier","TierName","Grade","_Grade","Rank",
@@ -3962,7 +3962,7 @@ local function stopSnipe()
 end
 
 -- ============================================================
--- UI PANEL FARM (DROPDOWN MELAYANG)
+-- UI PANEL FARM (PERSIS SCREENSHOT)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -3994,6 +3994,7 @@ local function loadSniperPanel()
             return
         end
 
+        -- Background penutup (klik di luar = tutup)
         local back = Instance.new("TextButton")
         back.Size = UDim2.new(1,0,1,0)
         back.BackgroundTransparency = 1
@@ -4003,6 +4004,7 @@ local function loadSniperPanel()
         back.MouseButton1Click:Connect(closeDropdown)
         activeBack = back
 
+        -- Panel Dropdown
         local drop = Instance.new("Frame")
         drop.Size = UDim2.new(0, 140, 0, 180)
         drop.BackgroundColor3 = Colors.Panel
@@ -4011,6 +4013,7 @@ local function loadSniperPanel()
         drop.ClipsDescendants = true
         drop.Parent = PopupLayer
         
+        -- Posisi melayang tepat di bawah tombol
         local px = btnRef.AbsolutePosition.X - PopupLayer.AbsolutePosition.X + btnRef.AbsoluteSize.X - 140
         local py = btnRef.AbsolutePosition.Y - PopupLayer.AbsolutePosition.Y + btnRef.AbsoluteSize.Y + 2
         drop.Position = UDim2.new(0, px, 0, py)
