@@ -173,9 +173,12 @@ local uiOnlyToggles = {
 -- ======================================================
 local AutoSnipeRemotes = ReplicatedStorage:WaitForChild("Remotes")
 local EventRsvpAsk = AutoSnipeRemotes:WaitForChild("EventRsvpAsk")
-local HerdWatch = AutoSnipeRemotes:WaitForChild("HerdWatch")
-local HerdShoot = AutoSnipeRemotes:WaitForChild("HerdShoot")
-local HerdList = AutoSnipeRemotes:WaitForChild("HerdList")
+local HerdWatch    = AutoSnipeRemotes:WaitForChild("HerdWatch")
+local HerdShoot    = AutoSnipeRemotes:WaitForChild("HerdShoot")
+local HerdList     = AutoSnipeRemotes:WaitForChild("HerdList")
+local ShotFx       = AutoSnipeRemotes:WaitForChild("ShotFx")
+local AfkBoost     = AutoSnipeRemotes:WaitForChild("AfkBoost")
+local EggAction    = AutoSnipeRemotes:WaitForChild("EggAction")
 
 local AUTO_SNIPE_TOTAL_ZONES = 18
 local AUTO_SNIPE_WORKERS = 12
@@ -184,6 +187,11 @@ local AUTO_SNIPE_TRIPLE_SPAM = true
 local AUTO_SNIPE_WATCH_RESUB = 0.2
 local AUTO_SNIPE_SCAN_GAP = 0.01
 local AUTO_SNIPE_DEDUP_FRAMES = 3
+local AUTO_SNIPE_ENABLE_RSVP = false
+local AUTO_SNIPE_PRIORITY_RARITY = true
+local AUTO_SNIPE_LAST_RSVP = 0
+local AUTO_SNIPE_LAST_EQUIP = 0
+local AUTO_SNIPE_LAST_SELL = 0
 
 local AUTO_SNIPE_RARITIES = {
     "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic",
@@ -216,6 +224,7 @@ local autoSnipeRarityCache = {}
 local autoSnipeBatch = {}
 local autoSnipeBatchSet = {}
 local autoSnipeWatchAnimals = {}
+local autoSnipeDebugLog = function() end
 
 RunService.Heartbeat:Connect(function()
     autoSnipeFrame += 1
@@ -289,7 +298,18 @@ end
 
 local function autoSnipeHasSelectedRarity(rarity)
     local chosen = uiOnlySelections.selectedRarty
-    return type(chosen) == "table" and chosen[rarity] == true
+    if type(chosen) ~= "table" then return true end
+
+    local hasAnySelection = false
+    for _, rarityName in ipairs(AUTO_SNIPE_RARITIES) do
+        if chosen[rarityName] == true then
+            hasAnySelection = true
+            break
+        end
+    end
+
+    -- Tidak memilih rarity apa pun = semua rarity diperbolehkan.
+    return not hasAnySelection or chosen[rarity] == true
 end
 
 local function autoSnipeQueue(id, rarity)
@@ -302,6 +322,7 @@ local function autoSnipeQueue(id, rarity)
         id = id,
         priority = AUTO_SNIPE_PRIORITY[rarity] or 1
     }
+    autoSnipeDebugLog("QUEUE " .. tostring(id) .. " [" .. tostring(rarity) .. "]")
 end
 
 local function autoSnipeFlush()
@@ -370,6 +391,7 @@ for worker = 1, AUTO_SNIPE_WORKERS do
                     if ok and type(result) == "table" then
                         for _, animal in ipairs(result) do
                             if type(animal) == "table" and animal.Id then
+                                animal._Zone = zone
                                 local rarity = autoSnipeRarityCache[animal.Id]
                                 if not rarity then
                                     rarity = autoSnipeExtractRarity(animal)
@@ -393,7 +415,24 @@ for worker = 1, AUTO_SNIPE_WORKERS do
 end
 
 RunService.RenderStepped:Connect(function()
-    if autoSnipeRunning then autoSnipeFlush() end
+    if not autoSnipeRunning then return end
+    autoSnipeFlush()
+
+    if AUTO_SNIPE_ENABLE_RSVP and os.clock() - AUTO_SNIPE_LAST_RSVP > 1 then
+        AUTO_SNIPE_LAST_RSVP = os.clock()
+        task.spawn(function()
+            pcall(function()
+                EventRsvpAsk:InvokeServer()
+            end)
+        end)
+    end
+end)
+
+-- Double flusher: menjaga batch tetap diproses pada Heartbeat juga.
+RunService.Heartbeat:Connect(function()
+    if autoSnipeRunning and #autoSnipeBatch > 0 then
+        autoSnipeFlush()
+    end
 end)
 
 task.spawn(function()
@@ -416,17 +455,7 @@ local function setAutoSnipeEnabled(enabled)
             uiOnlyToggles.autoSnipe = false
             return false, "Pilih zona terlebih dahulu"
         end
-        local anyRarity = false
-        for _, rarity in ipairs(AUTO_SNIPE_RARITIES) do
-            if autoSnipeHasSelectedRarity(rarity) then
-                anyRarity = true
-                break
-            end
-        end
-        if not anyRarity then
-            uiOnlyToggles.autoSnipe = false
-            return false, "Pilih rarity terlebih dahulu"
-        end
+        -- Rarity boleh kosong; kondisi kosong berarti semua rarity.
         autoSnipeRunning = true
         pcall(function()
             HerdWatch:FireServer(autoSnipeSelectedZonesArray())
@@ -442,6 +471,114 @@ local function setAutoSnipeEnabled(enabled)
     table.clear(autoSnipeWatchAnimals)
     return true
 end
+
+-- ======================================================
+-- AUTO SNIPE SETTINGS LOOPS (terhubung ke toggle UI yang sudah ada)
+-- ======================================================
+task.spawn(function()
+    while alive ~= false do
+        if uiOnlyToggles.autoTrainX2Boost then
+            pcall(function()
+                AfkBoost:FireServer()
+            end)
+        end
+        task.wait(1)
+    end
+end)
+
+task.spawn(function()
+    while alive ~= false do
+        if uiOnlyToggles.autoEquipBestPet and os.clock() - AUTO_SNIPE_LAST_EQUIP > 5 then
+            AUTO_SNIPE_LAST_EQUIP = os.clock()
+            pcall(function() EggAction:InvokeServer("EquipBest") end)
+            pcall(function() EggAction:FireServer("EquipBest") end)
+        end
+        task.wait(1)
+    end
+end)
+
+task.spawn(function()
+    while alive ~= false do
+        if uiOnlyToggles.autoSellAll and os.clock() - AUTO_SNIPE_LAST_SELL > 10 then
+            AUTO_SNIPE_LAST_SELL = os.clock()
+            pcall(function() EggAction:InvokeServer("SellAll") end)
+            pcall(function() EggAction:FireServer("SellAll") end)
+        end
+        task.wait(1)
+    end
+end)
+
+-- ======================================================
+-- ZORX v18.1 DEBUG (F2) - panel kecil, bukan UI Auto Snipe terpisah
+-- ======================================================
+local autoSnipeDebugEnabled = false
+local autoSnipeDebugLines = {}
+local autoSnipeDebugGui = Instance.new("ScreenGui")
+autoSnipeDebugGui.Name = "ZorxDebug"
+autoSnipeDebugGui.ResetOnSpawn = false
+autoSnipeDebugGui.DisplayOrder = 998
+autoSnipeDebugGui.Parent = playerGui
+
+local autoSnipeDebugFrame = Instance.new("Frame")
+autoSnipeDebugFrame.Size = UDim2.new(0, 300, 0, 180)
+autoSnipeDebugFrame.Position = UDim2.new(0, 10, 0.5, -90)
+autoSnipeDebugFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+autoSnipeDebugFrame.BorderSizePixel = 0
+autoSnipeDebugFrame.Visible = false
+autoSnipeDebugFrame.Parent = autoSnipeDebugGui
+Instance.new("UICorner", autoSnipeDebugFrame).CornerRadius = UDim.new(0, 8)
+
+local autoSnipeDebugTitle = Instance.new("TextLabel")
+autoSnipeDebugTitle.Size = UDim2.new(1, -12, 0, 24)
+autoSnipeDebugTitle.Position = UDim2.new(0, 8, 0, 2)
+autoSnipeDebugTitle.BackgroundTransparency = 1
+autoSnipeDebugTitle.Text = "ZORX DEBUG (F2)"
+autoSnipeDebugTitle.TextColor3 = Color3.fromRGB(180, 140, 255)
+autoSnipeDebugTitle.Font = Enum.Font.GothamBold
+autoSnipeDebugTitle.TextSize = 11
+autoSnipeDebugTitle.TextXAlignment = Enum.TextXAlignment.Left
+autoSnipeDebugTitle.Parent = autoSnipeDebugFrame
+
+local autoSnipeDebugScroll = Instance.new("ScrollingFrame")
+autoSnipeDebugScroll.Size = UDim2.new(1, -16, 1, -34)
+autoSnipeDebugScroll.Position = UDim2.new(0, 8, 0, 28)
+autoSnipeDebugScroll.BackgroundTransparency = 1
+autoSnipeDebugScroll.BorderSizePixel = 0
+autoSnipeDebugScroll.ScrollBarThickness = 3
+autoSnipeDebugScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+autoSnipeDebugScroll.Parent = autoSnipeDebugFrame
+
+local autoSnipeDebugLayout = Instance.new("UIListLayout")
+autoSnipeDebugLayout.Padding = UDim.new(0, 2)
+autoSnipeDebugLayout.Parent = autoSnipeDebugScroll
+autoSnipeDebugLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    autoSnipeDebugScroll.CanvasSize = UDim2.new(0, 0, 0, autoSnipeDebugLayout.AbsoluteContentSize.Y + 4)
+end)
+
+autoSnipeDebugLog = function(message)
+    if not autoSnipeDebugEnabled then return end
+    local line = Instance.new("TextLabel")
+    line.Size = UDim2.new(1, -4, 0, 14)
+    line.BackgroundTransparency = 1
+    line.Text = tostring(message)
+    line.TextColor3 = Color3.fromRGB(190, 240, 200)
+    line.Font = Enum.Font.Code
+    line.TextSize = 9
+    line.TextXAlignment = Enum.TextXAlignment.Left
+    line.Parent = autoSnipeDebugScroll
+    table.insert(autoSnipeDebugLines, line)
+    if #autoSnipeDebugLines > 40 then
+        local oldLine = table.remove(autoSnipeDebugLines, 1)
+        if oldLine then oldLine:Destroy() end
+    end
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if not processed and input.KeyCode == Enum.KeyCode.F2 then
+        autoSnipeDebugEnabled = not autoSnipeDebugEnabled
+        autoSnipeDebugFrame.Visible = autoSnipeDebugEnabled
+    end
+end)
 
 local function getTodayDate()
 	return os.date("%d/%m/%Y")
@@ -469,6 +606,7 @@ function ForceDestroyAll()
 	pcall(function() if fpsConnection then fpsConnection:Disconnect() end end)
 	pcall(function() if rainbowConnection then rainbowConnection:Disconnect() end end)
 	pcall(function() ScreenGui:Destroy() end)
+	pcall(function() if autoSnipeDebugGui then autoSnipeDebugGui:Destroy() end end)
 	for _, root in ipairs({ guiParent, playerGui }) do
 		pcall(function()
 			local c = root:FindFirstChild("ZorxTopNotifContainer")
