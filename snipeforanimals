@@ -3803,16 +3803,6 @@ local function getRemotes()
 end
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Eternal","Cosmic","Immortal","Mystery","Event"}
-local RARITY_COLORS = {
-    Common=Color3.fromRGB(180,180,180), Uncommon=Color3.fromRGB(80,220,120),
-    Rare=Color3.fromRGB(80,160,255), Epic=Color3.fromRGB(180,80,255),
-    Legendary=Color3.fromRGB(255,200,60), Mythic=Color3.fromRGB(255,100,100),
-    Secret=Color3.fromRGB(255,80,180), Ancient=Color3.fromRGB(200,140,80),
-    Divine=Color3.fromRGB(255,240,140), Eternal=Color3.fromRGB(140,240,255),
-    Cosmic=Color3.fromRGB(120,80,255), Immortal=Color3.fromRGB(255,60,60),
-    Mystery=Color3.fromRGB(160,100,255), Event=Color3.fromRGB(255,140,40),
-}
-
 local function anyRarity()
     for _, v in pairs(SNIPE.rarities) do if v then return true end end
     return false
@@ -3840,7 +3830,6 @@ local function norm(s)
     if s:find("uncommon") then return "Uncommon" end
     if s:find("rare") or s:find("langka") then return "Rare" end
     if s:find("event") or s:find("limited") then return "Event" end
-    if s:find("common") or s:find("biasa") or s:find("normal") then return "Common" end
     return "Common"
 end
 
@@ -3862,11 +3851,6 @@ local function getRarity(animal)
             for _, f in ipairs(RARITY_FIELDS) do
                 if t[f] ~= nil then return norm(t[f]) end
             end
-        end
-    end
-    for k, v in pairs(animal) do
-        if type(k) == "string" and (k:lower():find("rar") or k:lower():find("tier") or k:lower():find("rank")) then
-            if type(v) == "string" or type(v) == "number" then return norm(v) end
         end
     end
     return "Common"
@@ -3952,24 +3936,37 @@ local function stopSnipe()
 end
 
 -- ============================================================
--- PANEL FARM / SNIPER (PERSIS KODE ASLI KAMU)
+-- PANEL FARM / SNIPER
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
     local order = 1
 
+    -- FITUR BARU: Biar Popup-nya nyantol ke tombol pas UI digeser
+    local function makePopupFollow(btn, popupFrame)
+        local conn
+        conn = RunService.RenderStepped:Connect(function()
+            if not popupFrame.Visible or not btn.Parent or not popupFrame.Parent then
+                conn:Disconnect()
+                return
+            end
+            local absPos = btn.AbsolutePosition
+            local absSize = btn.AbsoluteSize
+            local layerPos = PopupLayer.AbsolutePosition
+            popupFrame.Position = UDim2.new(0, absPos.X - layerPos.X - 3, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
+        end)
+    end
+
     -- 1. FARM (SELECT ZONE)
     createUiOnlySectionLabel("FARM", order); order += 1
     
     local dropdownRow = Instance.new("Frame")
-    dropdownRow.Name = "Dropdown_SelectZone"
     dropdownRow.Size = UDim2.new(1, -10, 0, 42)
     dropdownRow.BackgroundColor3 = Colors.Slot
     dropdownRow.BorderSizePixel = 0
     dropdownRow.LayoutOrder = order; order += 1
     dropdownRow.Parent = Scroll
     Instance.new("UICorner", dropdownRow).CornerRadius = UDim.new(0, 6)
-    
     local drStroke = Instance.new("UIStroke", dropdownRow)
     drStroke.Color = ThemeColors[ActiveTheme].border
     drStroke.Thickness = 1
@@ -4000,7 +3997,6 @@ local function loadSniperPanel()
     drDesc.Parent = dropdownRow
 
     local dropBox = Instance.new("TextButton")
-    dropBox.Name = "SelectZoneButton"
     dropBox.Size = UDim2.new(0, 125, 0, 24)
     dropBox.Position = UDim2.new(1, -135, 0.5, -12)
     dropBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
@@ -4013,7 +4009,6 @@ local function loadSniperPanel()
     Instance.new("UICorner", dropBox).CornerRadius = UDim.new(0, 5)
 
     local popup = Instance.new("Frame")
-    popup.Name = "Popup_SelectZone"
     popup.Size = UDim2.new(0, 125, 0, 0)
     popup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
     popup.BorderSizePixel = 0
@@ -4022,7 +4017,6 @@ local function loadSniperPanel()
     popup.ClipsDescendants = true
     popup.Parent = PopupLayer
     Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 5)
-    
     local popupStroke = Instance.new("UIStroke", popup)
     popupStroke.Color = Colors.Stroke
     popupStroke.Thickness = 1
@@ -4030,7 +4024,6 @@ local function loadSniperPanel()
     popupStroke.Parent = popup
 
     local popupScroll = Instance.new("ScrollingFrame")
-    popupScroll.Name = "ZoneOptionsScroll"
     popupScroll.Size = UDim2.new(1, 0, 1, 0)
     popupScroll.BackgroundTransparency = 1
     popupScroll.BorderSizePixel = 0
@@ -4038,14 +4031,13 @@ local function loadSniperPanel()
     popupScroll.ScrollBarImageColor3 = Color3.fromRGB(190, 190, 198)
     popupScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
     popupScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    popupScroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
     popupScroll.ZIndex = 101
     popupScroll.Parent = popup
 
     local popupList = Instance.new("UIListLayout", popupScroll)
     popupList.SortOrder = Enum.SortOrder.LayoutOrder
     popupList.Padding = UDim.new(0, 3)
-
+    
     local popupPad = Instance.new("UIPadding", popupScroll)
     popupPad.PaddingTop = UDim.new(0, 5)
     popupPad.PaddingBottom = UDim.new(0, 5)
@@ -4095,13 +4087,9 @@ local function loadSniperPanel()
         isOpen = not isOpen
         if isOpen then
             refreshZonePopup()
-            local absPos = dropBox.AbsolutePosition
-            local absSize = dropBox.AbsoluteSize
-            local layerPos = PopupLayer.AbsolutePosition
-            popup.Position = UDim2.new(0, absPos.X - layerPos.X - 3, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
             popup.Visible = true
             popup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
-            popupScroll.CanvasPosition = Vector2.new(0, 0)
+            makePopupFollow(dropBox, popup) -- Aktifkan fitur nyantol
         else
             popup.Visible = false
             popup.Size = UDim2.new(0, 125, 0, 0)
@@ -4169,7 +4157,6 @@ local function loadSniperPanel()
     rarPopup.ClipsDescendants = true
     rarPopup.Parent = PopupLayer
     Instance.new("UICorner", rarPopup).CornerRadius = UDim.new(0, 5)
-    
     local rpStroke = Instance.new("UIStroke", rarPopup)
     rpStroke.Color = Colors.Stroke
     rpStroke.Thickness = 1
@@ -4184,14 +4171,13 @@ local function loadSniperPanel()
     rarScroll.ScrollBarImageColor3 = Color3.fromRGB(190, 190, 198)
     rarScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
     rarScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    rarScroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
     rarScroll.ZIndex = 101
     rarScroll.Parent = rarPopup
 
     local rarList = Instance.new("UIListLayout", rarScroll)
     rarList.SortOrder = Enum.SortOrder.LayoutOrder
     rarList.Padding = UDim.new(0, 3)
-
+    
     local rarPad = Instance.new("UIPadding", rarScroll)
     rarPad.PaddingTop = UDim.new(0, 5)
     rarPad.PaddingBottom = UDim.new(0, 5)
@@ -4199,7 +4185,6 @@ local function loadSniperPanel()
     rarPad.PaddingRight = UDim.new(0, 5)
 
     local rarOpen = false
-    
     local function updateRarDisplay()
         local count = 0
         for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
@@ -4238,13 +4223,9 @@ local function loadSniperPanel()
         rarOpen = not rarOpen
         if rarOpen then
             refreshRarPopup()
-            local absPos = rarBox.AbsolutePosition
-            local absSize = rarBox.AbsoluteSize
-            local layerPos = PopupLayer.AbsolutePosition
-            rarPopup.Position = UDim2.new(0, absPos.X - layerPos.X - 3, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
             rarPopup.Visible = true
             rarPopup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
-            rarScroll.CanvasPosition = Vector2.new(0, 0)
+            makePopupFollow(rarBox, rarPopup) -- Aktifkan fitur nyantol
         else
             rarPopup.Visible = false
             rarPopup.Size = UDim2.new(0, 125, 0, 0)
@@ -4252,7 +4233,7 @@ local function loadSniperPanel()
     end)
     updateRarDisplay()
 
-    -- 3. AUTO SNIPE (TOGGLE)
+    -- 3. AUTO SNIPE (TOGGLE KOTAK & ANTI-RESET)
     createUiOnlySectionLabel("AUTO SNIPE", order); order += 1
 
     local snipeRow = Instance.new("Frame")
@@ -4280,35 +4261,39 @@ local function loadSniperPanel()
     snTitle.TextXAlignment = Enum.TextXAlignment.Left
     snTitle.Parent = snipeRow
 
+    local isSnipeOn = SNIPE.active -- Ngecek status asli, biar ga reset pas pindah tab
+    
     local snDesc = Instance.new("TextLabel")
     snDesc.Size = UDim2.new(1, -145, 0, 12)
     snDesc.Position = UDim2.new(0, 10, 0, 22)
     snDesc.BackgroundTransparency = 1
-    snDesc.Text = "Hook Auto Snipe terpisah"
-    snDesc.TextColor3 = Colors.SubText
+    snDesc.Text = isSnipeOn and "AKTIF" or "Hook Auto Snipe terpisah"
+    snDesc.TextColor3 = isSnipeOn and Color3.fromRGB(100, 255, 150) or Colors.SubText
     snDesc.Font = Enum.Font.Gotham
     snDesc.TextSize = 9
     snDesc.TextXAlignment = Enum.TextXAlignment.Left
     snDesc.Parent = snipeRow
 
+    -- Toggle Kotak (Persis di gambar)
     local snToggle = Instance.new("TextButton")
-    snToggle.Size = UDim2.new(0, 44, 0, 22)
-    snToggle.Position = UDim2.new(1, -56, 0.5, -11)
-    snToggle.BackgroundColor3 = Colors.Panel
+    snToggle.Size = UDim2.new(0, 28, 0, 28) 
+    snToggle.Position = UDim2.new(1, -40, 0.5, -14)
+    snToggle.BackgroundColor3 = isSnipeOn and ThemeColors[ActiveTheme].border or Colors.Panel
     snToggle.Text = ""
     snToggle.AutoButtonColor = false
     snToggle.Parent = snipeRow
-    Instance.new("UICorner", snToggle).CornerRadius = UDim.new(1, 0)
+    Instance.new("UICorner", snToggle).CornerRadius = UDim.new(0, 6)
+
     local stStroke = Instance.new("UIStroke", snToggle)
     stStroke.Color = DefaultBorder
     stStroke.Thickness = 1
 
     local snKnob = Instance.new("Frame")
-    snKnob.Size = UDim2.new(0, 16, 0, 16)
-    snKnob.Position = UDim2.new(0, 3, 0.5, -8)
-    snKnob.BackgroundColor3 = Colors.Text
+    snKnob.Size = UDim2.new(0, 20, 0, 20)
+    snKnob.Position = isSnipeOn and UDim2.new(1, -24, 0.5, -10) or UDim2.new(0, 4, 0.5, -10)
+    snKnob.BackgroundColor3 = isSnipeOn and Colors.Text or Colors.SubText
     snKnob.Parent = snToggle
-    Instance.new("UICorner", snKnob).CornerRadius = UDim.new(1, 0)
+    Instance.new("UICorner", snKnob).CornerRadius = UDim.new(0, 4)
 
     snToggle.MouseButton1Click:Connect(function()
         if not SNIPE.active then
@@ -4324,16 +4309,16 @@ local function loadSniperPanel()
             snDesc.Text = "AKTIF"
             snDesc.TextColor3 = Color3.fromRGB(100, 255, 150)
             TweenService:Create(snToggle, TweenInfo.new(0.2), { BackgroundColor3 = ThemeColors[ActiveTheme].border }):Play()
-            TweenService:Create(snKnob, TweenInfo.new(0.2), { Position = UDim2.new(1, -19, 0.5, -8) }):Play()
+            TweenService:Create(snKnob, TweenInfo.new(0.2), { Position = UDim2.new(1, -24, 0.5, -10), BackgroundColor3 = Colors.Text }):Play()
         else
             stopSnipe()
             snDesc.Text = "Hook Auto Snipe terpisah"
             snDesc.TextColor3 = Colors.SubText
             TweenService:Create(snToggle, TweenInfo.new(0.2), { BackgroundColor3 = Colors.Panel }):Play()
-            TweenService:Create(snKnob, TweenInfo.new(0.2), { Position = UDim2.new(0, 3, 0.5, -8) }):Play()
+            TweenService:Create(snKnob, TweenInfo.new(0.2), { Position = UDim2.new(0, 4, 0.5, -10), BackgroundColor3 = Colors.SubText }):Play()
         end
     end)
 end
 
--- Daftarkan tombol Sniper (angka 1 = urutan paling atas)
+-- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
