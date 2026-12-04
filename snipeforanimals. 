@@ -38,24 +38,18 @@ local reqFunc = (type(request) == "function" and request)
 local DB = "https://zorx-broadcast-default-rtdb.firebaseio.com"
 
 -- ============================================================
--- SNIPER CORE CONFIG & VARIABLES (DITARUH DI BAGIAN ATAS)
+-- SNIPER CORE CONFIG & VARIABLES
 -- ============================================================
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
-local EventRsvpAsk = Remotes:WaitForChild("EventRsvpAsk")
 local HerdWatch    = Remotes:WaitForChild("HerdWatch")
 local HerdShoot    = Remotes:WaitForChild("HerdShoot")
 local HerdList     = Remotes:WaitForChild("HerdList")
-local AfkBoost     = Remotes:WaitForChild("AfkBoost")
-local EggAction    = Remotes:WaitForChild("EggAction")
 
 local TOTAL_ZONES     = 18
-local ENABLE_RSVP     = false
 local DOUBLE_TAP      = true
 local TRIPLE_SPAM     = true
 local WORKER_COUNT    = 12
-local WATCH_RESUB     = 0.2
-local DEDUP_FRAMES    = 3
 local SCAN_MIN_GAP    = 0.01
 local PRIORITY_RARITY = true
 
@@ -138,7 +132,7 @@ local batchQueue, batchSet = {}, {}
 local function queueFire(id, rarity)
 	if not id or batchSet[id] then return end
 	local lf = shotHistory[id]
-	if lf and (frameCounter - lf) < DEDUP_FRAMES then return end
+	if lf and (frameCounter - lf) < 3 then return end
 	batchSet[id] = true
 	local pri = (PRIORITY_RARITY and rarity) and (RARITY_PRIORITY[rarity] or 1) or 1
 	batchQueue[#batchQueue + 1] = { id = id, pri = pri }
@@ -199,7 +193,6 @@ HerdWatch.OnClientEvent:Connect(function(...)
 	end
 end)
 
--- Worker Loop untuk Auto Scan Zona
 local workerCursor = 1
 local function getNextZone()
 	for _ = 1, TOTAL_ZONES do
@@ -232,7 +225,7 @@ for _ = 1, WORKER_COUNT do
 									end
 									if shouldFire(c.rarity) then
 										local lf = shotHistory[a.Id]
-										if not lf or (nf - lf) >= DEDUP_FRAMES then
+										if not lf or (nf - lf) >= 3 then
 											shotHistory[a.Id] = nf
 											HerdShoot:FireServer(a.Id)
 											if DOUBLE_TAP then HerdShoot:FireServer(a.Id) end
@@ -262,7 +255,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ============================================================
--- HELPER AVATAR & LICENSE GATE
+-- HELPER AVATAR & LICENSE
 -- ============================================================
 local avatarCache = {}
 local function fetchAvatar(userId)
@@ -298,9 +291,6 @@ local Colors = {
 	Text         = Color3.fromRGB(240, 240, 240),
 	SubText      = Color3.fromRGB(140, 140, 150),
 	Stroke       = Color3.fromRGB(45, 45, 55),
-	PillBg       = Color3.fromRGB(28, 28, 34),
-	PillStroke   = Color3.fromRGB(45, 45, 55),
-	PillText     = Color3.fromRGB(240, 240, 240),
 	Red          = Color3.fromRGB(220, 50, 60)
 }
 
@@ -308,170 +298,91 @@ local DefaultPillBg = Color3.fromRGB(28, 28, 34)
 local DefaultPillStroke = Color3.fromRGB(45, 45, 55)
 local DefaultPillText = Color3.fromRGB(240, 240, 240)
 local DefaultBorder = Color3.fromRGB(45, 45, 55)
-local InfoLogoBorder = Color3.fromRGB(160, 80, 255)
-local NoneDotColor = Color3.fromRGB(45, 45, 55)
 
 local function getGameName()
 	local name = "Unknown Game"
 	pcall(function()
-		local ok, info = pcall(function()
-			return MarketplaceService:GetProductInfo(game.PlaceId)
-		end)
-		if ok and info and info.Name then
-			name = info.Name
-		else
-			name = game.Name
-		end
+		local info = MarketplaceService:GetProductInfo(game.PlaceId)
+		if info and info.Name then name = info.Name end
 	end)
-	if not name or name == "" then name = "Unknown Game" end
-	return name
+	return name ~= "" and name or "Unknown Game"
 end
 
 local function getExecutorName()
 	if identifyexecutor then
-		local success, name = pcall(identifyexecutor)
-		if success and name then return name end
-	elseif getexecutorname then
-		local success, name = pcall(getexecutorname)
-		if success and name then return name end
+		local s, n = pcall(identifyexecutor)
+		if s and n then return n end
 	end
-	if syn then return "Synapse X"
-	elseif fluxus then return "Fluxus"
-	elseif hydrogen then return "Hydrogen"
-	elseif delta then return "Delta"
-	elseif codex then return "Codex"
-	elseif arceus then return "Arceus X"
-	elseif solara then return "Solara"
-	elseif wave then return "Wave"
-	else return "Unknown Executor" end
+	return "Unknown Executor"
 end
 
 local detectedExecutor = getExecutorName()
 
 local ThemeColors = {
-	None   = { bg = DefaultPillBg,       stroke = DefaultPillStroke,           text = DefaultPillText,           border = DefaultBorder,  infoLogo = InfoLogoBorder },
-	Biru   = { bg = Color3.fromRGB(25,55,130),   stroke = Color3.fromRGB(60,120,220),  text = Color3.fromRGB(220,235,255), border = Color3.fromRGB(60,120,220),  infoLogo = Color3.fromRGB(60,120,220) },
-	Ungu   = { bg = Color3.fromRGB(80,35,130),   stroke = Color3.fromRGB(160,90,220),  text = Color3.fromRGB(235,220,255), border = Color3.fromRGB(160,90,220),  infoLogo = Color3.fromRGB(160,90,220) },
-	Hijau  = { bg = Color3.fromRGB(25,100,50),   stroke = Color3.fromRGB(60,180,90),   text = Color3.fromRGB(220,255,225), border = Color3.fromRGB(60,180,90),   infoLogo = Color3.fromRGB(60,180,90) },
-	Kuning = { bg = Color3.fromRGB(140,120,25),  stroke = Color3.fromRGB(220,200,60),  text = Color3.fromRGB(255,250,215), border = Color3.fromRGB(220,200,60),  infoLogo = Color3.fromRGB(220,200,60) },
-	Oren   = { bg = Color3.fromRGB(150,75,20),   stroke = Color3.fromRGB(230,140,50),  text = Color3.fromRGB(255,235,215), border = Color3.fromRGB(230,140,50),  infoLogo = Color3.fromRGB(230,140,50) },
-	Merah  = { bg = Color3.fromRGB(130,25,30),   stroke = Color3.fromRGB(220,60,70),   text = Color3.fromRGB(255,220,220), border = Color3.fromRGB(220,60,70),   infoLogo = Color3.fromRGB(220,60,70) },
-	Pink   = { bg = Color3.fromRGB(140,40,90),   stroke = Color3.fromRGB(230,100,160), text = Color3.fromRGB(255,225,240), border = Color3.fromRGB(230,100,160), infoLogo = Color3.fromRGB(230,100,160) },
-	Cyan   = { bg = Color3.fromRGB(20,100,110),  stroke = Color3.fromRGB(60,200,210),  text = Color3.fromRGB(215,250,255), border = Color3.fromRGB(60,200,210),  infoLogo = Color3.fromRGB(60,200,210) },
-	Putih  = { bg = Color3.fromRGB(180,180,185), stroke = Color3.fromRGB(240,240,245), text = Color3.fromRGB(30,30,35),    border = Color3.fromRGB(240,240,245), infoLogo = Color3.fromRGB(240,240,245) },
-	Hitam  = { bg = Color3.fromRGB(15,15,18),    stroke = Color3.fromRGB(50,50,55),    text = Color3.fromRGB(240,240,240), border = Color3.fromRGB(50,50,55),    infoLogo = Color3.fromRGB(50,50,55) },
-	Emas   = { bg = Color3.fromRGB(140,100,20),  stroke = Color3.fromRGB(230,190,60),  text = Color3.fromRGB(255,245,210), border = Color3.fromRGB(230,190,60),  infoLogo = Color3.fromRGB(230,190,60) },
-	Abu    = { bg = Color3.fromRGB(60,60,70),    stroke = Color3.fromRGB(120,120,135), text = Color3.fromRGB(240,240,240), border = Color3.fromRGB(120,120,135), infoLogo = Color3.fromRGB(120,120,135) },
-	Lime   = { bg = Color3.fromRGB(80,140,25),   stroke = Color3.fromRGB(160,230,60),  text = Color3.fromRGB(240,255,215), border = Color3.fromRGB(160,230,60),  infoLogo = Color3.fromRGB(160,230,60) },
-	Marun  = { bg = Color3.fromRGB(80,20,30),    stroke = Color3.fromRGB(150,50,60),   text = Color3.fromRGB(255,220,220), border = Color3.fromRGB(150,50,60),   infoLogo = Color3.fromRGB(150,50,60) },
-	Navy   = { bg = Color3.fromRGB(15,25,70),    stroke = Color3.fromRGB(45,70,150),   text = Color3.fromRGB(215,225,255), border = Color3.fromRGB(45,70,150),   infoLogo = Color3.fromRGB(45,70,150) },
-	Rainbow = { bg = DefaultPillBg, stroke = DefaultPillStroke, text = DefaultPillText, border = DefaultBorder, infoLogo = InfoLogoBorder },
+	None = { bg = DefaultPillBg, stroke = DefaultPillStroke, text = DefaultPillText, border = DefaultBorder }
 }
-
 local ActiveTheme = "None"
 local RainbowActive = false
-local RainbowHue = 0
-local uiOnlySelections = {
-    selectedRarty = nil,
-    selectedLockTargetPet = nil,
-    selectedPetsToSell = {},
-}
-local uiOnlyToggles = {
-    autoSnipe = false,
-    autoIndex = false,
-    autoBuyWeapon = false,
-    autoUpgradeBase = false,
-    autoBuyTraining = false,
-    autoTrainX2Boost = false,
-    autoEquipBestPet = false,
-    autoSellAll = false,
-}
+local uiOnlyToggles = { autoSnipe = false }
 
 -- ============================================================
--- FEATURE HOOKS YANG TERHUBUNG KE SNIPER CORE
+-- FEATURE HOOKS TERHUBUNG KE SNIPER CORE
 -- ============================================================
 local FeatureHooks = {
-    autoSnipe = {
-        on = function()
-            running = true
-            brutalScanActive = true
-            subscribeWatch()
-            print("[ZorX] Auto Snipe Berhasil Dihidupkan!")
-        end,
-        off = function()
-            running = false
-            brutalScanActive = false
-            table.clear(shotHistory)
-            table.clear(rarityCache)
-            table.clear(batchQueue)
-            table.clear(batchSet)
-            print("[ZorX] Auto Snipe Dimatikan!")
-        end,
-        select = nil
-    },
-    
-    selectedZones = {
-        select = function(zonesTable)
-            table.clear(selectedZones)
-            if type(zonesTable) == "table" then
-                for k, v in pairs(zonesTable) do
-                    if v == true then
-                        local num = tonumber(tostring(k):match("%d+"))
-                        if num then
-                            selectedZones[num] = true
-                        elseif type(k) == "number" then
-                            selectedZones[k] = true
-                        end
-                    end
-                end
-            end
-            if running then
-                subscribeWatch()
-            end
-            print("[ZorX] Zona Target Sniper Diperbarui.")
-        end
-    },
-
-    selectedRarty = {
-        select = function(rarityValue)
-            if type(rarityValue) == "table" then
-                table.clear(selectedRarities)
-                for r, active in pairs(rarityValue) do
-                    if active then
-                        selectedRarities[r] = true
-                    end
-                end
-            elseif type(rarityValue) == "string" and rarityValue ~= "" then
-                selectedRarities[rarityValue] = not selectedRarities[rarityValue] or nil
-            end
-            print("[ZorX] Filter Rarity Sniper Diperbarui.")
-        end
-    },
-
-    selectedLockTargetPet = { select = nil },
-    autoIndex = { on = nil, off = nil, select = nil },
-    autoBuyWeapon = { on = nil, off = nil },
-    autoUpgradeBase = { on = nil, off = nil },
-    autoBuyTraining = { on = nil, off = nil },
-    autoTrainX2Boost = { on = nil, off = nil },
-    autoEquipBestPet = { on = nil, off = nil },
-    autoSellAll = { on = nil, off = nil },
-    selectedPetsToSell = { select = nil },
+	autoSnipe = {
+		on = function()
+			running = true
+			brutalScanActive = true
+			subscribeWatch()
+			print("[ZorX] Auto Snipe Diaktifkan!")
+		end,
+		off = function()
+			running = false
+			brutalScanActive = false
+			table.clear(shotHistory)
+			table.clear(rarityCache)
+			print("[ZorX] Auto Snipe Dimatikan!")
+		end
+	},
+	selectedZones = {
+		select = function(zonesTable)
+			table.clear(selectedZones)
+			if type(zonesTable) == "table" then
+				for k, v in pairs(zonesTable) do
+					if v == true then
+						local num = tonumber(tostring(k):match("%d+"))
+						if num then selectedZones[num] = true end
+					end
+				end
+			end
+			if running then subscribeWatch() end
+			print("[ZorX] Zona Target Diperbarui.")
+		end
+	},
+	selectedRarty = {
+		select = function(rarityValue)
+			if type(rarityValue) == "table" then
+				table.clear(selectedRarities)
+				for r, active in pairs(rarityValue) do
+					if active then selectedRarities[r] = true end
+				end
+			end
+			print("[ZorX] Filter Rarity Diperbarui.")
+		end
+	}
 }
 
 local function callFeatureHook(stateKey, action, value)
-    local feature = FeatureHooks[stateKey]
-    local callback = feature and feature[action]
-    if type(callback) == "function" then
-        local ok, err = pcall(callback, value)
-        if not ok then warn("[ZorX] Hook " .. stateKey .. "." .. action .. " gagal: " .. tostring(err)) end
-    end
+	local feature = FeatureHooks[stateKey]
+	local callback = feature and feature[action]
+	if type(callback) == "function" then
+		pcall(callback, value)
+	end
 end
 
-local function getTodayDate()
-	return os.date("%d/%m/%Y")
-end
-
+-- ============================================================
+-- UI UTAMA
+-- ============================================================
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "ZorXHub"
 ScreenGui.ResetOnSpawn = false
@@ -480,397 +391,13 @@ ScreenGui.IgnoreGuiInset = true
 ScreenGui.DisplayOrder = 10
 ScreenGui.Parent = guiParent
 
-local licenseConnection
-local fpsConnection
-local rainbowConnection
-local alive = true
-
-function ForceDestroyAll()
-	alive = false
-	pcall(function() if licenseConnection then licenseConnection:Disconnect() end end)
-	pcall(function() if fpsConnection then fpsConnection:Disconnect() end end)
-	pcall(function() if rainbowConnection then rainbowConnection:Disconnect() end end)
-	pcall(function() ScreenGui:Destroy() end)
-	for _, root in ipairs({ guiParent, playerGui }) do
-		pcall(function()
-			local c = root:FindFirstChild("ZorxTopNotifContainer")
-			if c then c:Destroy() end
-		end)
-	end
-end
-
-local PopupLayer = Instance.new("Frame")
+local PopupLayer = Instance.new("Frame", ScreenGui)
 PopupLayer.Name = "PopupLayer"
 PopupLayer.Size = UDim2.new(1, 0, 1, 0)
 PopupLayer.BackgroundTransparency = 1
 PopupLayer.ZIndex = 50
-PopupLayer.Parent = ScreenGui
 
-local unreadAnnouncements = 0
-local UnreadDot
-
-local PanelRegistry = {
-	ChatPanel = nil,
-	ChatCloseFn = nil,
-	AnnouncementPanel = nil,
-}
-
-local function createTopRightNotification(titleText, messageText, iconId, duration)
-	duration = duration or 6
-	local container = guiParent:FindFirstChild("ZorxTopNotifContainer")
-	if not container then
-		container = Instance.new("ScreenGui")
-		container.Name = "ZorxTopNotifContainer"
-		container.ResetOnSpawn = false
-		container.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-		container.IgnoreGuiInset = true
-		container.DisplayOrder = 999
-		container.Parent = guiParent
-	end
-
-	local notif = Instance.new("Frame")
-	notif.Name = "TopNotif"
-	notif.Size = UDim2.new(0, 360, 0, 68)
-	notif.Position = UDim2.new(1, -20, 0, -100)
-	notif.AnchorPoint = Vector2.new(1, 0)
-	notif.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
-	notif.BorderSizePixel = 0
-	notif.ClipsDescendants = true
-	notif.ZIndex = 1000
-	notif.Parent = container
-
-	local nCorner = Instance.new("UICorner")
-	nCorner.CornerRadius = UDim.new(0, 8)
-	nCorner.Parent = notif
-
-	local nStroke = Instance.new("UIStroke")
-	nStroke.Color = Color3.fromRGB(45, 45, 55)
-	nStroke.Thickness = 1.5
-	nStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	nStroke.Parent = notif
-
-	local nIcon = Instance.new("ImageLabel")
-	nIcon.Size = UDim2.new(0, 36, 0, 36)
-	nIcon.Position = UDim2.new(0, 8, 0, 8)
-	nIcon.BackgroundTransparency = 1
-	nIcon.Image = "rbxassetid://" .. tostring(iconId or "134572030759999")
-	nIcon.ScaleType = Enum.ScaleType.Fit
-	nIcon.ZIndex = 1002
-	nIcon.Parent = notif
-
-	local nTitle = Instance.new("TextLabel")
-	nTitle.Size = UDim2.new(1, -75, 0, 14)
-	nTitle.Position = UDim2.new(0, 52, 0, 8)
-	nTitle.BackgroundTransparency = 1
-	nTitle.Text = titleText or "System Announcement"
-	nTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
-	nTitle.Font = Enum.Font.GothamBold
-	nTitle.TextSize = 12
-	nTitle.TextXAlignment = Enum.TextXAlignment.Left
-	nTitle.ZIndex = 1001
-	nTitle.Parent = notif
-
-	local nDesc = Instance.new("TextLabel")
-	nDesc.Size = UDim2.new(1, -65, 0, 14)
-	nDesc.Position = UDim2.new(0, 52, 0, 26)
-	nDesc.BackgroundTransparency = 1
-	nDesc.Text = messageText or "Pesan..."
-	nDesc.TextColor3 = Color3.fromRGB(200, 200, 210)
-	nDesc.Font = Enum.Font.GothamMedium
-	nDesc.TextSize = 10
-	nDesc.TextXAlignment = Enum.TextXAlignment.Left
-	nDesc.TextYAlignment = Enum.TextYAlignment.Center
-	nDesc.TextWrapped = false
-	nDesc.TextTruncate = Enum.TextTruncate.AtEnd
-	nDesc.ZIndex = 1001
-	nDesc.Parent = notif
-
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Size = UDim2.new(0, 18, 0, 18)
-	closeBtn.Position = UDim2.new(1, -22, 0, 5)
-	closeBtn.BackgroundTransparency = 1
-	closeBtn.Text = ""
-	closeBtn.AutoButtonColor = false
-	closeBtn.ZIndex = 1002
-	closeBtn.Parent = notif
-
-	local closeIcon = Instance.new("ImageLabel")
-	closeIcon.Size = UDim2.new(0, 9, 0, 9)
-	closeIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
-	closeIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-	closeIcon.BackgroundTransparency = 1
-	closeIcon.Image = "rbxassetid://85435035697164"
-	closeIcon.ImageColor3 = Color3.fromRGB(170, 170, 180)
-	closeIcon.ScaleType = Enum.ScaleType.Fit
-	closeIcon.ZIndex = 1003
-	closeIcon.Parent = closeBtn
-
-	local barBg = Instance.new("Frame")
-	barBg.Size = UDim2.new(1, -16, 0, 3)
-	barBg.Position = UDim2.new(0, 8, 1, -8)
-	barBg.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
-	barBg.BorderSizePixel = 0
-	barBg.ZIndex = 1001
-	barBg.Parent = notif
-
-	local barCorner = Instance.new("UICorner")
-	barCorner.CornerRadius = UDim.new(1, 0)
-	barCorner.Parent = barBg
-
-	local barFill = Instance.new("Frame")
-	barFill.Size = UDim2.new(1, 0, 1, 0)
-	barFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	barFill.BorderSizePixel = 0
-	barFill.ZIndex = 1002
-	barFill.Parent = barBg
-
-	local fillCorner = Instance.new("UICorner")
-	fillCorner.CornerRadius = UDim.new(1, 0)
-	fillCorner.Parent = barFill
-
-	TweenService:Create(notif, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-		Position = UDim2.new(1, -20, 0, 20)
-	}):Play()
-
-	TweenService:Create(barFill, TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out), {
-		Size = UDim2.new(0, 0, 1, 0)
-	}):Play()
-
-	local dismissed = false
-	local function dismiss()
-		if dismissed then return end
-		dismissed = true
-		local slideUp = TweenService:Create(notif, TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
-			Position = UDim2.new(1, -20, 0, -100)
-		})
-		slideUp:Play()
-		slideUp.Completed:Connect(function()
-			notif:Destroy()
-		end)
-	end
-
-	closeBtn.MouseButton1Click:Connect(dismiss)
-	task.delay(duration, function() if notif and notif.Parent then dismiss() end end)
-end
-
-local function sendNotification(titleText, messageText, iconId, duration)
-	duration = duration or 6
-
-	local notif = Instance.new("Frame")
-	notif.Name = "ZorxNotif"
-	notif.Size = UDim2.new(0, 0, 0, 0)
-	notif.Position = UDim2.new(0.5, 0, 0, 110)
-	notif.AnchorPoint = Vector2.new(0.5, 0.5)
-	notif.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
-	notif.BorderSizePixel = 0
-	notif.ZIndex = 1000
-	notif.ClipsDescendants = true
-	notif.Parent = ScreenGui
-
-	local nCorner = Instance.new("UICorner")
-	nCorner.CornerRadius = UDim.new(0, 8)
-	nCorner.Parent = notif
-
-	local nStroke = Instance.new("UIStroke")
-	nStroke.Color = Color3.fromRGB(45, 45, 55)
-	nStroke.Thickness = 1.2
-	nStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	nStroke.Parent = notif
-
-	local iconBox = Instance.new("Frame")
-	iconBox.Size = UDim2.new(0, 36, 0, 36)
-	iconBox.Position = UDim2.new(0, 8, 0, 8)
-	iconBox.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
-	iconBox.BorderSizePixel = 0
-	iconBox.ZIndex = 1001
-	iconBox.Parent = notif
-
-	local ibCorner = Instance.new("UICorner")
-	ibCorner.CornerRadius = UDim.new(0, 6)
-	ibCorner.Parent = iconBox
-
-	local ibStroke = Instance.new("UIStroke")
-	ibStroke.Color = Color3.fromRGB(45, 45, 55)
-	ibStroke.Thickness = 1
-	ibStroke.Parent = iconBox
-
-	local nIcon = Instance.new("ImageLabel")
-	nIcon.Size = UDim2.new(1, 0, 1, 0)
-	nIcon.Position = UDim2.new(0, 0, 0, 0)
-	nIcon.BackgroundTransparency = 1
-	nIcon.Image = "rbxassetid://" .. tostring(iconId or "134572030759999")
-	nIcon.ScaleType = Enum.ScaleType.Fit
-	nIcon.ZIndex = 1002
-	nIcon.Parent = iconBox
-
-	local imgCorner = Instance.new("UICorner")
-	imgCorner.CornerRadius = UDim.new(0, 6)
-	imgCorner.Parent = nIcon
-
-	local nTitle = Instance.new("TextLabel")
-	nTitle.Size = UDim2.new(1, -75, 0, 14)
-	nTitle.Position = UDim2.new(0, 52, 0, 6)
-	nTitle.BackgroundTransparency = 1
-	nTitle.Text = titleText or "ZorX Announcements"
-	nTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
-	nTitle.Font = Enum.Font.GothamBold
-	nTitle.TextSize = 11
-	nTitle.TextXAlignment = Enum.TextXAlignment.Left
-	nTitle.ZIndex = 1001
-	nTitle.Parent = notif
-
-	local subFrame = Instance.new("Frame")
-	subFrame.Size = UDim2.new(1, -75, 0, 12)
-	subFrame.Position = UDim2.new(0, 52, 0, 21)
-	subFrame.BackgroundTransparency = 1
-	subFrame.ZIndex = 1001
-	subFrame.Parent = notif
-
-	local subList = Instance.new("UIListLayout")
-	subList.FillDirection = Enum.FillDirection.Horizontal
-	subList.SortOrder = Enum.SortOrder.LayoutOrder
-	subList.Padding = UDim.new(0, 4)
-	subList.Parent = subFrame
-
-	local fromLabel = Instance.new("TextLabel")
-	fromLabel.Size = UDim2.new(0, 0, 1, 0)
-	fromLabel.AutomaticSize = Enum.AutomaticSize.X
-	fromLabel.BackgroundTransparency = 1
-	fromLabel.Text = "From"
-	fromLabel.TextColor3 = Color3.fromRGB(140, 140, 150)
-	fromLabel.Font = Enum.Font.Gotham
-	fromLabel.TextSize = 9.5
-	fromLabel.TextXAlignment = Enum.TextXAlignment.Left
-	fromLabel.LayoutOrder = 1
-	fromLabel.ZIndex = 1001
-	fromLabel.Parent = subFrame
-
-	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Size = UDim2.new(0, 0, 1, 0)
-	nameLabel.AutomaticSize = Enum.AutomaticSize.X
-	nameLabel.BackgroundTransparency = 1
-	nameLabel.Text = "ZorX"
-	nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	nameLabel.Font = Enum.Font.GothamBold
-	nameLabel.TextSize = 9.5
-	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-	nameLabel.LayoutOrder = 2
-	nameLabel.ZIndex = 1001
-	nameLabel.Parent = subFrame
-
-	local ownerLabel = Instance.new("TextLabel")
-	ownerLabel.Size = UDim2.new(0, 0, 1, 0)
-	ownerLabel.AutomaticSize = Enum.AutomaticSize.X
-	ownerLabel.BackgroundTransparency = 1
-	ownerLabel.Text = "[TESTING]"
-	ownerLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	ownerLabel.Font = Enum.Font.GothamBold
-	ownerLabel.TextSize = 9.5
-	ownerLabel.TextXAlignment = Enum.TextXAlignment.Left
-	ownerLabel.LayoutOrder = 3
-	ownerLabel.ZIndex = 1001
-	ownerLabel.Parent = subFrame
-
-	task.spawn(function()
-		local hue = 0
-		while alive and ownerLabel and ownerLabel.Parent do
-			hue = (hue + 0.01) % 1
-			ownerLabel.TextColor3 = Color3.fromHSV(hue, 0.9, 1)
-			task.wait(0.03)
-		end
-	end)
-
-	local nDesc = Instance.new("TextLabel")
-	nDesc.Size = UDim2.new(1, -60, 0, 24)
-	nDesc.Position = UDim2.new(0, 52, 0, 35)
-	nDesc.BackgroundTransparency = 1
-	nDesc.Text = messageText or "Pesan broadcast..."
-	nDesc.TextColor3 = Color3.fromRGB(255, 255, 255)
-	nDesc.Font = Enum.Font.GothamMedium
-	nDesc.TextSize = 9.5
-	nDesc.TextXAlignment = Enum.TextXAlignment.Left
-	nDesc.TextYAlignment = Enum.TextYAlignment.Top
-	nDesc.TextWrapped = true
-	nDesc.ZIndex = 1001
-	nDesc.Parent = notif
-
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Size = UDim2.new(0, 18, 0, 18)
-	closeBtn.Position = UDim2.new(1, -22, 0, 5)
-	closeBtn.BackgroundTransparency = 1
-	closeBtn.Text = ""
-	closeBtn.AutoButtonColor = false
-	closeBtn.ZIndex = 1002
-	closeBtn.Parent = notif
-
-	local closeIcon = Instance.new("ImageLabel")
-	closeIcon.Size = UDim2.new(0, 9, 0, 9)
-	closeIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
-	closeIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-	closeIcon.BackgroundTransparency = 1
-	closeIcon.Image = "rbxassetid://85435035697164"
-	closeIcon.ImageColor3 = Color3.fromRGB(170, 170, 180)
-	closeIcon.ScaleType = Enum.ScaleType.Fit
-	closeIcon.ZIndex = 1003
-	closeIcon.Parent = closeBtn
-
-	local barBg = Instance.new("Frame")
-	barBg.Size = UDim2.new(1, -16, 0, 2.5)
-	barBg.Position = UDim2.new(0, 8, 1, -5)
-	barBg.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
-	barBg.BorderSizePixel = 0
-	barBg.ZIndex = 1001
-	barBg.Parent = notif
-
-	local barCorner = Instance.new("UICorner")
-	barCorner.CornerRadius = UDim.new(1, 0)
-	barCorner.Parent = barBg
-
-	local barFill = Instance.new("Frame")
-	barFill.Size = UDim2.new(1, 0, 1, 0)
-	barFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	barFill.BorderSizePixel = 0
-	barFill.ZIndex = 1002
-	barFill.Parent = barBg
-
-	local fillCorner = Instance.new("UICorner")
-	fillCorner.CornerRadius = UDim.new(1, 0)
-	fillCorner.Parent = barFill
-
-	TweenService:Create(notif, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Size = UDim2.new(0, 330, 0, 68)
-	}):Play()
-
-	TweenService:Create(barFill, TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out), {
-		Size = UDim2.new(0, 0, 1, 0)
-	}):Play()
-
-	local dismissed = false
-	local function dismiss()
-		if dismissed then return end
-		dismissed = true
-		local scaleDown = TweenService:Create(notif, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
-			Size = UDim2.new(0, 0, 0, 0)
-		})
-		scaleDown:Play()
-		scaleDown.Completed:Connect(function()
-			notif:Destroy()
-		end)
-	end
-
-	closeBtn.MouseButton1Click:Connect(dismiss)
-
-	task.delay(duration, function()
-		if notif and notif.Parent then
-			dismiss()
-		end
-	end)
-end
-
--- ============================================================
--- MAIN UI SETUP
--- ============================================================
-local Main = Instance.new("Frame")
+local Main = Instance.new("Frame", ScreenGui)
 Main.Name = "Main"
 Main.AnchorPoint = Vector2.new(0.5, 0.5)
 Main.Size = UDim2.new(0, 480, 0, 300)
@@ -880,461 +407,271 @@ Main.BorderSizePixel = 0
 Main.Active = true
 Main.Draggable = true
 Main.ClipsDescendants = true
-Main.Parent = ScreenGui
 
-local MainCorner = Instance.new("UICorner")
-MainCorner.CornerRadius = UDim.new(0, 10)
-MainCorner.Parent = Main
-
-local MainStroke = Instance.new("UIStroke")
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 10)
+local MainStroke = Instance.new("UIStroke", Main)
 MainStroke.Color = DefaultBorder
 MainStroke.Thickness = 1.5
-MainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-MainStroke.Parent = Main
 
-local allBorders = {}
-local function registerBorder(stroke)
-	table.insert(allBorders, stroke)
-end
-registerBorder(MainStroke)
-
-local MinimizeBtn = Instance.new("TextButton")
-MinimizeBtn.Name = "MinimizeBtn"
-MinimizeBtn.Size = UDim2.new(0, 45, 0, 45)
-MinimizeBtn.Position = UDim2.new(0.5, -22, 0.5, -22)
-MinimizeBtn.BackgroundColor3 = Colors.Background
-MinimizeBtn.BorderSizePixel = 0
-MinimizeBtn.Text = "Z"
-MinimizeBtn.TextColor3 = Colors.Text
-MinimizeBtn.Font = Enum.Font.GothamBold
-MinimizeBtn.TextSize = 26
-MinimizeBtn.AutoButtonColor = false
-MinimizeBtn.Visible = false
-MinimizeBtn.Active = true
-MinimizeBtn.Draggable = true
-MinimizeBtn.Parent = ScreenGui
-
-local MiniCorner = Instance.new("UICorner")
-MiniCorner.CornerRadius = UDim.new(0, 10)
-MiniCorner.Parent = MinimizeBtn
-
-local MinimizeStroke = Instance.new("UIStroke")
-MinimizeStroke.Color = DefaultBorder
-MinimizeStroke.Thickness = 1
-MinimizeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-MinimizeStroke.Parent = MinimizeBtn
-registerBorder(MinimizeStroke)
-
-local function setUIOpen(open)
-	Main.Visible = open
-	PopupLayer.Visible = open
-	MinimizeBtn.Visible = not open
-	if not open then
-		if PanelRegistry.ChatCloseFn then PanelRegistry.ChatCloseFn() end
-		if PanelRegistry.AnnouncementPanel then
-			PanelRegistry.AnnouncementPanel.Visible = false
-			PanelRegistry.AnnouncementPanel.Size = UDim2.new(0, 260, 0, 42)
-		end
-	end
-end
-
-local TopBar = Instance.new("Frame")
-TopBar.Name = "TopBar"
+local TopBar = Instance.new("Frame", Main)
 TopBar.Size = UDim2.new(1, 0, 0, 32)
-TopBar.BackgroundColor3 = Colors.Background
-TopBar.BorderSizePixel = 0
-TopBar.Parent = Main
+TopBar.BackgroundTransparency = 1
 
-local TopCorner = Instance.new("UICorner")
-TopCorner.CornerRadius = UDim.new(0, 10)
-TopCorner.Parent = TopBar
+local CloseBtn = Instance.new("TextButton", TopBar)
+CloseBtn.Size = UDim2.new(0, 26, 0, 26)
+CloseBtn.Position = UDim2.new(1, -25, 0.5, -13)
+CloseBtn.BackgroundTransparency = 1
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Colors.Text
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 12
+CloseBtn.MouseButton1Click:Connect(function()
+	ScreenGui:Destroy()
+end)
 
-local LogoImg = Instance.new("ImageLabel")
-LogoImg.Size = UDim2.new(0, 18, 0, 18)
-LogoImg.Position = UDim2.new(0, 14, 0.5, -9)
-LogoImg.BackgroundTransparency = 1
-LogoImg.Image = "rbxassetid://82414580295798"
-LogoImg.ScaleType = Enum.ScaleType.Fit
-LogoImg.Parent = TopBar
-
-local Title = Instance.new("TextLabel")
-Title.Name = "Title"
-Title.Size = UDim2.new(0, 100, 1, 0)
-Title.Position = UDim2.new(0, 38, 0, 0)
-Title.BackgroundTransparency = 1
-Title.Text = "ZORX"
-Title.TextColor3 = Colors.Text
-Title.Font = Enum.Font.GothamBold
-Title.TextSize = 11
-Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.Parent = TopBar
-
-local PillContainer = Instance.new("Frame")
-PillContainer.Name = "PillContainer"
-PillContainer.Size = UDim2.new(0, 0, 0, 22)
-PillContainer.AutomaticSize = Enum.AutomaticSize.X
-PillContainer.Position = UDim2.new(1, -85, 0.5, -11)
-PillContainer.AnchorPoint = Vector2.new(1, 0)
-PillContainer.BackgroundTransparency = 1
-PillContainer.Parent = TopBar
-
-local PillList = Instance.new("UIListLayout")
-PillList.FillDirection = Enum.FillDirection.Horizontal
-PillList.HorizontalAlignment = Enum.HorizontalAlignment.Right
-PillList.VerticalAlignment = Enum.VerticalAlignment.Center
-PillList.Padding = UDim.new(0, 4)
-PillList.SortOrder = Enum.SortOrder.LayoutOrder
-PillList.Parent = PillContainer
-
-local allPills = {}
-local allPillStrokes = {}
-local allPillTexts = {}
-local infoLogoBorders = {}
-
-local function registerInfoLogoBorder(stroke)
-	table.insert(infoLogoBorders, stroke)
-end
-
-local function createAvatarPill(layoutOrder, visible)
-	local pill = Instance.new("TextButton")
-	pill.Size = UDim2.new(0, 22, 0, 22)
-	pill.BackgroundColor3 = DefaultPillBg
-	pill.BorderSizePixel = 0
-	pill.Text = ""
-	pill.AutoButtonColor = false
-	pill.LayoutOrder = layoutOrder or 0
-	pill.Visible = (visible ~= false)
-	pill.Parent = PillContainer
-
-	local pCorner = Instance.new("UICorner")
-	pCorner.CornerRadius = UDim.new(1, 0)
-	pCorner.Parent = pill
-
-	local pStroke = Instance.new("UIStroke")
-	pStroke.Color = DefaultPillStroke
-	pStroke.Thickness = 1
-	pStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	pStroke.Parent = pill
-
-	local avatar = Instance.new("ImageLabel")
-	avatar.Name = "Avatar"
-	avatar.Size = UDim2.new(1, -2, 1, -2)
-	avatar.Position = UDim2.new(0.5, 0, 0.5, 0)
-	avatar.AnchorPoint = Vector2.new(0.5, 0.5)
-	avatar.BackgroundTransparency = 1
-	avatar.ScaleType = Enum.ScaleType.Crop
-	avatar.Parent = pill
-	setAvatar(avatar, player.UserId)
-
-	local avCorner = Instance.new("UICorner")
-	avCorner.CornerRadius = UDim.new(1, 0)
-	avCorner.Parent = avatar
-
-	table.insert(allPills, pill)
-	table.insert(allPillStrokes, pStroke)
-	return pill
-end
-
-local function createPill(textText, width, iconId, layoutOrder, visible)
-	local pill = Instance.new("Frame")
-	pill.Size = UDim2.new(0, width, 0, 22)
-	pill.BackgroundColor3 = DefaultPillBg
-	pill.BorderSizePixel = 0
-	pill.LayoutOrder = layoutOrder or 0
-	pill.Visible = (visible ~= false)
-	pill.Parent = PillContainer
-
-	local pCorner = Instance.new("UICorner")
-	pCorner.CornerRadius = UDim.new(0, 5)
-	pCorner.Parent = pill
-
-	local pStroke = Instance.new("UIStroke")
-	pStroke.Color = DefaultPillStroke
-	pStroke.Thickness = 1
-	pStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	pStroke.Parent = pill
-
-	local hasIcon = (iconId and iconId ~= "")
-	if hasIcon then
-		local pIcon = Instance.new("ImageLabel")
-		pIcon.Size = UDim2.new(0, 15, 0, 15)
-		pIcon.Position = UDim2.new(0, 9, 0.5, -7.5)
-		pIcon.BackgroundTransparency = 1
-		pIcon.Image = "rbxassetid://" .. iconId
-		pIcon.ScaleType = Enum.ScaleType.Fit
-		pIcon.Parent = pill
-	end
-
-	local txt = Instance.new("TextLabel")
-	txt.Size = UDim2.new(1, hasIcon and -24 or 0, 1, 0)
-	txt.Position = UDim2.new(0, hasIcon and 22 or 0, 0, 0)
-	txt.BackgroundTransparency = 1
-	txt.Text = textText
-	txt.TextColor3 = DefaultPillText
-	txt.Font = Enum.Font.GothamBold
-	txt.TextSize = 10
-	txt.TextXAlignment = Enum.TextXAlignment.Center
-	txt.TextTruncate = Enum.TextTruncate.AtEnd
-	txt.Parent = pill
-
-	table.insert(allPills, pill)
-	table.insert(allPillStrokes, pStroke)
-	table.insert(allPillTexts, txt)
-	return pill, txt
-end
-
-local avatarCard = createAvatarPill(0, false)
-local nameLength = #player.Name
-local namePillWidth = math.clamp(nameLength * 6 + 16, 40, 120)
-local nickCard, nickText = createPill(player.Name, namePillWidth, "", 1, false)
-
-local displayRole = (userRole == "Owner") and "Testing" or userRole
-local trialCard, trialText = createPill(displayRole, 58, "", 2, false)
-
-local zeroCard, zeroText
-if userRole == "Owner" then
-	zeroCard = Instance.new("Frame")
-	zeroCard.Size = UDim2.new(0, 32, 0, 22)
-	zeroCard.BackgroundColor3 = DefaultPillBg
-	zeroCard.BorderSizePixel = 0
-	zeroCard.LayoutOrder = 3
-	zeroCard.Visible = false
-	zeroCard.Parent = PillContainer
-
-	local pCorner = Instance.new("UICorner", zeroCard)
-	pCorner.CornerRadius = UDim.new(0, 5)
-
-	local pStroke = Instance.new("UIStroke", zeroCard)
-	pStroke.Color = DefaultPillStroke
-	pStroke.Thickness = 1
-
-	local ownerLogo = Instance.new("ImageLabel", zeroCard)
-	ownerLogo.Size = UDim2.new(0, 16, 0, 16)
-	ownerLogo.Position = UDim2.new(0.5, 0, 0.5, 0)
-	ownerLogo.AnchorPoint = Vector2.new(0.5, 0.5)
-	ownerLogo.BackgroundTransparency = 1
-	ownerLogo.Image = "rbxassetid://101333861338829"
-
-	table.insert(allPills, zeroCard)
-	table.insert(allPillStrokes, pStroke)
-	zeroText = Instance.new("TextLabel")
-	zeroText.Visible = false
-else
-	zeroCard, zeroText = createPill("000", 40, "", 3, false)
-end
-
-local gamePill, gameText = createPill(getGameName(), 145, "83907651602856", 4, true)
-local fpsPill, fpsText = createPill("0", 48, "87621836182790", 5, true)
-local execPill, execText = createPill(detectedExecutor, 68, "76551269066313", 6, true)
-
--- SIDEBAR & NAVIGATION PANELS SETUP
-local Content = Instance.new("Frame")
-Content.Name = "Content"
+local Content = Instance.new("Frame", Main)
 Content.Size = UDim2.new(1, -121, 1, -33)
 Content.Position = UDim2.new(0, 121, 0, 33)
 Content.BackgroundColor3 = Colors.Panel
 Content.BorderSizePixel = 0
-Content.ClipsDescendants = true
-Content.Parent = Main
 
-local Scroll = Instance.new("ScrollingFrame")
-Scroll.Name = "Scroll"
+local Scroll = Instance.new("ScrollingFrame", Content)
 Scroll.Size = UDim2.new(1, -20, 1, -10)
 Scroll.Position = UDim2.new(0, 6, 0, 5)
 Scroll.BackgroundTransparency = 1
 Scroll.BorderSizePixel = 0
 Scroll.ScrollBarThickness = 4
-Scroll.ScrollBarImageColor3 = Colors.Stroke
-Scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 Scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-Scroll.Parent = Content
 
 local ScrollList = Instance.new("UIListLayout", Scroll)
 ScrollList.SortOrder = Enum.SortOrder.LayoutOrder
 ScrollList.Padding = UDim.new(0, 8)
 
--- UI-ONLY BUILDERS & PANELS (FARM & MISC)
-local function createUiOnlySectionLabel(text, order)
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -10, 0, 16)
-    label.BackgroundTransparency = 1
-    label.Text = string.upper(text)
-    label.TextColor3 = Colors.SubText
-    label.Font = Enum.Font.GothamBold
-    label.TextSize = 10
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.LayoutOrder = order
-    label.Parent = Scroll
-    return label
-end
+-- ============================================================
+-- PEMBUATAN MENU FARM (SELECT ZONE & MULTI RARITY)
+-- ============================================================
+local function loadFarmPanel()
+	for _, child in pairs(Scroll:GetChildren()) do
+		if not child:IsA("UIListLayout") and not child:IsA("UIPadding") then child:Destroy() end
+	end
+	for _, child in pairs(PopupLayer:GetChildren()) do child.Visible = false end
 
-local function createUiOnlyToggle(title, description, order, stateKey)
-    local card = Instance.new("Frame")
-    card.Size = UDim2.new(1, -10, 0, 44)
-    card.BackgroundColor3 = Colors.Slot
-    card.BorderSizePixel = 0
-    card.LayoutOrder = order
-    card.Parent = Scroll
+	local order = 1
 
-    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
-    local stroke = Instance.new("UIStroke", card)
-    stroke.Color = ThemeColors[ActiveTheme].border
-    stroke.Thickness = 1
-    table.insert(allBorders, stroke)
+	-- Label Section Farm
+	local sec1 = Instance.new("TextLabel", Scroll)
+	sec1.Size = UDim2.new(1, -10, 0, 16)
+	sec1.BackgroundTransparency = 1
+	sec1.Text = "SELECT ZONE"
+	sec1.TextColor3 = Colors.SubText
+	sec1.Font = Enum.Font.GothamBold
+	sec1.TextSize = 10
+	sec1.LayoutOrder = order; order += 1
 
-    local titleLabel = Instance.new("TextLabel", card)
-    titleLabel.Size = UDim2.new(1, -62, 0, 16)
-    titleLabel.Position = UDim2.new(0, 10, 0, 6)
-    titleLabel.BackgroundTransparency = 1
-    titleLabel.Text = title
-    titleLabel.TextColor3 = Colors.Text
-    titleLabel.Font = Enum.Font.GothamSemibold
-    titleLabel.TextSize = 11
+	-- Dropdown Select Zone (Multi-select)
+	local zoneRow = Instance.new("Frame", Scroll)
+	zoneRow.Size = UDim2.new(1, -10, 0, 42)
+	zoneRow.BackgroundColor3 = Colors.Slot
+	zoneRow.LayoutOrder = order; order += 1
+	Instance.new("UICorner", zoneRow).CornerRadius = UDim.new(0, 6)
 
-    local enabled = uiOnlyToggles[stateKey] == true
-    local toggle = Instance.new("TextButton", card)
-    toggle.Size = UDim2.new(0, 24, 0, 24)
-    toggle.AnchorPoint = Vector2.new(1, 0.5)
-    toggle.Position = UDim2.new(1, -10, 0.5, 0)
-    toggle.BackgroundColor3 = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
-    toggle.Text = enabled and "✓" or ""
-    toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
-    toggle.Font = Enum.Font.GothamBlack
-    toggle.TextSize = 16
-    toggle.AutoButtonColor = false
+	local zTitle = Instance.new("TextLabel", zoneRow)
+	zTitle.Size = UDim2.new(1, -145, 1, 0)
+	zTitle.Position = UDim2.new(0, 10, 0, 0)
+	zTitle.BackgroundTransparency = 1
+	zTitle.Text = "Target Zona (1-18)"
+	zTitle.TextColor3 = Colors.Text
+	zTitle.Font = Enum.Font.GothamMedium
+	zTitle.TextSize = 11
 
-    Instance.new("UICorner", toggle).CornerRadius = UDim.new(0, 6)
+	local zoneBtn = Instance.new("TextButton", zoneRow)
+	zoneBtn.Size = UDim2.new(0, 125, 0, 24)
+	zoneBtn.Position = UDim2.new(1, -135, 0.5, -12)
+	zoneBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+	zoneBtn.Text = "Pilih Zona"
+	zoneBtn.TextColor3 = Colors.Text
+	zoneBtn.Font = Enum.Font.Gotham
+	zoneBtn.TextSize = 10
+	Instance.new("UICorner", zoneBtn).CornerRadius = UDim.new(0, 5)
 
-    toggle.MouseButton1Click:Connect(function()
-        uiOnlyToggles[stateKey] = not (uiOnlyToggles[stateKey] == true)
-        local isOn = uiOnlyToggles[stateKey]
-        callFeatureHook(stateKey, isOn and "on" or "off")
+	-- Popup Zona
+	local zonePopup = Instance.new("ScrollingFrame", PopupLayer)
+	zonePopup.Size = UDim2.new(0, 125, 0, 160)
+	zonePopup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+	zonePopup.Visible = false
+	zonePopup.ZIndex = 100
+	zonePopup.BorderSizePixel = 0
+	zonePopup.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	Instance.new("UIListLayout", zonePopup).Padding = UDim.new(0, 2)
+	Instance.new("UICorner", zonePopup).CornerRadius = UDim.new(0, 5)
 
-        toggle.Text = isOn and "✓" or ""
-        toggle.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
-    end)
-end
-
-local function clearContent()
-	if Scroll then
-		for _, child in pairs(Scroll:GetChildren()) do
-			if not child:IsA("UIListLayout") and not child:IsA("UIPadding") then
-				child:Destroy()
+	local zonesSelectedState = {}
+	zoneBtn.MouseButton1Click:Connect(function()
+		zonePopup.Visible = not zonePopup.Visible
+		if zonePopup.Visible then
+			local abs = zoneBtn.AbsolutePosition
+			local layerAbs = PopupLayer.AbsolutePosition
+			zonePopup.Position = UDim2.new(0, abs.X - layerAbs.X, 0, abs.Y - layerAbs.Y + 30)
+			
+			for _, c in pairs(zonePopup:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+			for i = 1, 18 do
+				local itm = Instance.new("TextButton", zonePopup)
+				itm.Size = UDim2.new(1, 0, 0, 24)
+				itm.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
+				itm.Text = (zonesSelectedState[i] and "✓ Zona " or "  Zona ") .. i
+				itm.TextColor3 = Colors.Text
+				itm.Font = Enum.Font.Gotham
+				itm.TextSize = 10
+				itm.TextXAlignment = Enum.TextXAlignment.Left
+				itm.MouseButton1Click:Connect(function()
+					zonesSelectedState[i] = not zonesSelectedState[i]
+					itm.Text = (zonesSelectedState[i] and "✓ Zona " or "  Zona ") .. i
+					callFeatureHook("selectedZones", "select", zonesSelectedState)
+				end)
 			end
 		end
-	end
-end
+	end)
 
-local function loadFarmPanel()
-    clearContent()
-    local order = 1
-    createUiOnlySectionLabel("Farm", order); order += 1
+	-- Label Section Rarity
+	local sec2 = Instance.new("TextLabel", Scroll)
+	sec2.Size = UDim2.new(1, -10, 0, 16)
+	sec2.BackgroundTransparency = 1
+	sec2.Text = "RARITY FILTER (MULTI-SELECT)"
+	sec2.TextColor3 = Colors.SubText
+	sec2.Font = Enum.Font.GothamBold
+	sec2.TextSize = 10
+	sec2.LayoutOrder = order; order += 1
 
-    -- Select Zone Dropdown Component
-    local dropdownRow = Instance.new("Frame", Scroll)
-    dropdownRow.Size = UDim2.new(1, -10, 0, 42)
-    dropdownRow.BackgroundColor3 = Colors.Slot
-    dropdownRow.LayoutOrder = order; order += 1
-    Instance.new("UICorner", dropdownRow).CornerRadius = UDim.new(0, 6)
+	-- Dropdown Rarity (Multi-select)
+	local rarityRow = Instance.new("Frame", Scroll)
+	rarityRow.Size = UDim2.new(1, -10, 0, 42)
+	rarityRow.BackgroundColor3 = Colors.Slot
+	rarityRow.LayoutOrder = order; order += 1
+	Instance.new("UICorner", rarityRow).CornerRadius = UDim.new(0, 6)
 
-    local drTitle = Instance.new("TextLabel", dropdownRow)
-    drTitle.Size = UDim2.new(1, -145, 0, 16)
-    drTitle.Position = UDim2.new(0, 10, 0, 6)
-    drTitle.BackgroundTransparency = 1
-    drTitle.Text = "Select Zone"
-    drTitle.TextColor3 = Colors.Text
-    drTitle.Font = Enum.Font.GothamMedium
-    drTitle.TextSize = 11
+	local rTitle = Instance.new("TextLabel", rarityRow)
+	rTitle.Size = UDim2.new(1, -145, 1, 0)
+	rTitle.Position = UDim2.new(0, 10, 0, 0)
+	rTitle.BackgroundTransparency = 1
+	rTitle.Text = "Pilih Rarity Pet"
+	rTitle.TextColor3 = Colors.Text
+	rTitle.Font = Enum.Font.GothamMedium
+	rTitle.TextSize = 11
 
-    local dropBox = Instance.new("TextButton", dropdownRow)
-    dropBox.Size = UDim2.new(0, 125, 0, 24)
-    dropBox.Position = UDim2.new(1, -135, 0.5, -12)
-    dropBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
-    dropBox.Text = "Pilih Zona"
-    dropBox.TextColor3 = Colors.Text
-    dropBox.Font = Enum.Font.Gotham
-    dropBox.TextSize = 10
-    Instance.new("UICorner", dropBox).CornerRadius = UDim.new(0, 5)
+	local rarityBtn = Instance.new("TextButton", rarityRow)
+	rarityBtn.Size = UDim2.new(0, 125, 0, 24)
+	rarityBtn.Position = UDim2.new(1, -135, 0.5, -12)
+	rarityBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+	rarityBtn.Text = "Pilih Rarity"
+	rarityBtn.TextColor3 = Colors.Text
+	rarityBtn.Font = Enum.Font.Gotham
+	rarityBtn.TextSize = 10
+	Instance.new("UICorner", rarityBtn).CornerRadius = UDim.new(0, 5)
 
-    -- Popup untuk Select Zone
-    local popup = Instance.new("Frame", PopupLayer)
-    popup.Size = UDim2.new(0, 125, 0, 0)
-    popup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
-    popup.Visible = false
-    popup.ZIndex = 100
-    Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 5)
+	-- Popup Rarity
+	local rarityPopup = Instance.new("ScrollingFrame", PopupLayer)
+	rarityPopup.Size = UDim2.new(0, 125, 0, 160)
+	rarityPopup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+	rarityPopup.Visible = false
+	rarityPopup.ZIndex = 100
+	rarityPopup.BorderSizePixel = 0
+	rarityPopup.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	Instance.new("UIListLayout", rarityPopup).Padding = UDim.new(0, 2)
+	Instance.new("UICorner", rarityPopup).CornerRadius = UDim.new(0, 5)
 
-    local popupScroll = Instance.new("ScrollingFrame", popup)
-    popupScroll.Size = UDim2.new(1, 0, 1, 0)
-    popupScroll.BackgroundTransparency = 1
-    popupScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    Instance.new("UIListLayout", popupScroll).Padding = UDim.new(0, 3)
+	local raritiesList = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Secret", "Ancient", "Divine", "Eternal", "Cosmic", "Immortal", "Mystery", "Event"}
+	local raritiesSelectedState = {}
 
-    local isOpen = false
-    dropBox.MouseButton1Click:Connect(function()
-        isOpen = not isOpen
-        if isOpen then
-            for _, child in pairs(popupScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
-            for i = 1, 18 do
-                local zoneName = "Zona " .. i
-                local item = Instance.new("TextButton", popupScroll)
-                item.Size = UDim2.new(1, -6, 0, 24)
-                item.BackgroundColor3 = Color3.fromRGB(43, 43, 52)
-                item.Text = zoneName
-                item.TextColor3 = Colors.Text
-                item.Font = Enum.Font.Gotham
-                item.TextSize = 9
-                item.LayoutOrder = i
-                item.MouseButton1Click:Connect(function()
-                    selectedZones[i] = not selectedZones[i] or nil
-                    dropBox.Text = "Zona " .. i .. " Dipilih"
-                    callFeatureHook("selectedZones", "select", table.clone(selectedZones))
-                end)
-            end
-            local absPos = dropBox.AbsolutePosition
-            local layerPos = PopupLayer.AbsolutePosition
-            popup.Position = UDim2.new(0, absPos.X - layerPos.X, 0, absPos.Y - layerPos.Y + dropBox.AbsoluteSize.Y + 2)
-            popup.Visible = true
-            popup.Size = UDim2.new(0, 125, 0, 150)
-        else
-            popup.Visible = false
-        end
-    end)
+	rarityBtn.MouseButton1Click:Connect(function()
+		rarityPopup.Visible = not rarityPopup.Visible
+		if rarityPopup.Visible then
+			local abs = rarityBtn.AbsolutePosition
+			local layerAbs = PopupLayer.AbsolutePosition
+			rarityPopup.Position = UDim2.new(0, abs.X - layerAbs.X, 0, abs.Y - layerAbs.Y + 30)
 
-    createUiOnlySectionLabel("Rarity", order); order += 1
-    createUiOnlyToggle("Auto Snipe", "Aktifkan penembakan otomatis", order, "autoSnipe")
-end
+			for _, c in pairs(rarityPopup:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+			for _, rName in ipairs(raritiesList) do
+				local itm = Instance.new("TextButton", rarityPopup)
+				itm.Size = UDim2.new(1, 0, 0, 24)
+				itm.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
+				itm.Text = (raritiesSelectedState[rName] and "✓ " or "  ") .. rName
+				itm.TextColor3 = Colors.Text
+				itm.Font = Enum.Font.Gotham
+				itm.TextSize = 10
+				itm.TextXAlignment = Enum.TextXAlignment.Left
+				itm.MouseButton1Click:Connect(function()
+					raritiesSelectedState[rName] = not raritiesSelectedState[rName]
+					itm.Text = (raritiesSelectedState[rName] and "✓ " or "  ") .. rName
+					callFeatureHook("selectedRarty", "select", raritiesSelectedState)
+				end)
+			end
+		end
+	end)
 
--- Sidebar Navigation Setup
-local Sidebar = Instance.new("Frame", Main)
-Sidebar.Size = UDim2.new(0, 120, 1, -33)
-Sidebar.Position = UDim2.new(0, 0, 0, 33)
-Sidebar.BackgroundColor3 = Colors.Sidebar
-Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 10)
+	-- Toggle Auto Snipe
+	local sec3 = Instance.new("TextLabel", Scroll)
+	sec3.Size = UDim2.new(1, -10, 0, 16)
+	sec3.BackgroundTransparency = 1
+	sec3.Text = "AUTO SNIPE ENGINE"
+	sec3.TextColor3 = Colors.SubText
+	sec3.Font = Enum.Font.GothamBold
+	sec3.TextSize = 10
+	sec3.LayoutOrder = order; order += 1
 
-local SidebarButtonContainer = Instance.new("Frame", Sidebar)
-SidebarButtonContainer.Size = UDim2.new(1, 0, 1, -20)
-SidebarButtonContainer.Position = UDim2.new(0, 0, 0, 10)
-SidebarButtonContainer.BackgroundTransparency = 1
-Instance.new("UIListLayout", SidebarButtonContainer).Padding = UDim.new(0, 4)
+	local toggleRow = Instance.new("Frame", Scroll)
+	toggleRow.Size = UDim2.new(1, -10, 0, 44)
+	toggleRow.BackgroundColor3 = Colors.Slot
+	toggleRow.LayoutOrder = order; order += 1
+	Instance.new("UICorner", toggleRow).CornerRadius = UDim.new(0, 8)
 
-local function createSidebarButton(text, order, onClick)
-	local btn = Instance.new("TextButton", SidebarButtonContainer)
-	btn.Size = UDim2.new(1, 0, 0, 26)
-	btn.BackgroundTransparency = 1
-	btn.Text = text
-	btn.TextColor3 = Colors.SubText
-	btn.Font = Enum.Font.GothamMedium
-	btn.TextSize = 12
-	btn.LayoutOrder = order
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+	local tTitle = Instance.new("TextLabel", toggleRow)
+	tTitle.Size = UDim2.new(1, -62, 1, 0)
+	tTitle.Position = UDim2.new(0, 10, 0, 0)
+	tTitle.BackgroundTransparency = 1
+	tTitle.Text = "Auto Snipe"
+	tTitle.TextColor3 = Colors.Text
+	tTitle.Font = Enum.Font.GothamSemibold
+	tTitle.TextSize = 11
 
-	btn.MouseButton1Click:Connect(function()
-		if onClick then onClick() end
+	local tBtn = Instance.new("TextButton", toggleRow)
+	tBtn.Size = UDim2.new(0, 24, 0, 24)
+	tBtn.AnchorPoint = Vector2.new(1, 0.5)
+	tBtn.Position = UDim2.new(1, -10, 0.5, 0)
+	tBtn.BackgroundColor3 = Color3.fromRGB(38, 38, 46)
+	tBtn.Text = ""
+	tBtn.AutoButtonColor = false
+	Instance.new("UICorner", tBtn).CornerRadius = UDim.new(0, 6)
+
+	tBtn.MouseButton1Click:Connect(function()
+		uiOnlyToggles.autoSnipe = not uiOnlyToggles.autoSnipe
+		local isOn = uiOnlyToggles.autoSnipe
+		tBtn.Text = isOn and "✓" or ""
+		tBtn.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
+		tBtn.TextColor3 = Color3.fromRGB(20, 20, 24)
+		callFeatureHook("autoSnipe", isOn and "on" or "off")
 	end)
 end
 
-createSidebarButton("Farm", 1, loadFarmPanel)
+-- Sidebar Navigasi Sederhana
+local Sidebar = Instance.new("Frame", Main)
+Sidebar.Size = UDim2.new(0, 120, 1, -33)
+Sidebar.Position = UDim2.new(0, 0, 0, 33)
+Sidebar.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 10)
 
+local sBtn = Instance.new("TextButton", Sidebar)
+sBtn.Size = UDim2.new(1, -12, 0, 26)
+sBtn.Position = UDim2.new(0, 6, 0, 8)
+sBtn.BackgroundTransparency = 0.5
+sBtn.BackgroundColor3 = Colors.SlotHover
+sBtn.Text = "Farm Menu"
+sBtn.TextColor3 = Colors.Text
+sBtn.Font = Enum.Font.GothamMedium
+sBtn.TextSize = 12
+Instance.new("UICorner", sBtn).CornerRadius = UDim.new(0, 5)
+
+sBtn.MouseButton1Click:Connect(loadFarmPanel)
+
+-- Muat panel utama saat pertama kali dijalankan
 loadFarmPanel()
-print("ZORX Hub + Sniper Core Full Integrated Loaded Successfully!")
+print("[ZorX Hub] Fully Integrated & Fixed Successfully!")
