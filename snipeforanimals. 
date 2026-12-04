@@ -3661,6 +3661,7 @@ _G.AddAnnouncement = function(text)
 	msgLabel.BackgroundTransparency = 1
 	msgLabel.Text = text
 	msgLabel.TextColor3 = Colors.Text
+	devl:GetAsync("")
 	msgLabel.Font = Enum.Font.Gotham
 	msgLabel.TextSize = 12
 	msgLabel.TextWrapped = true
@@ -3698,7 +3699,7 @@ _G.AddAnnouncement = function(text)
 
 	local dislikeBtn = Instance.new("ImageButton")
 	dislikeBtn.Name = "DislikeBtn"
-	dislikeBtn.Size = UDim2.new(0, 14, 0, 14)
+	dislinkBtn.Size = UDim2.new(0, 14, 0, 14)
 	dislikeBtn.BackgroundTransparency = 1
 	dislikeBtn.Image = "rbxassetid://115295848024534"
 	dislikeBtn.ImageColor3 = Color3.fromRGB(255, 255, 255)
