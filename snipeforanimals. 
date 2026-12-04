@@ -1,5 +1,5 @@
 --============================================================
--- ZORX HUB - FULL FIX + AUTO SNIPE & SELECT ZONE INTEGRATION
+-- ZORX HUB - FULL FIX
 --============================================================
 
 local Players = game:GetService("Players")
@@ -148,7 +148,7 @@ local ThemeColors = {
 local ActiveTheme = "None"
 local RainbowActive = false
 local RainbowHue = 0
-local selectedZones = {} -- multi-select UI
+local selectedZones = {} -- multi-select UI; belum menjalankan fitur zona
 local uiOnlySelections = {
     selectedRarty = nil,
     selectedLockTargetPet = nil,
@@ -165,78 +165,27 @@ local uiOnlyToggles = {
     autoSellAll = false,
 }
 
--- ============================================================
--- VARIABEL & LOGIKA UTAMA AUTO SNIPE & SELECT ZONE (TERINTEGRASI)
--- ============================================================
-local running = false
-local brutalScanActive = false
-local activeZonesConfig = {}
-local zoneResult = {}
-local zoneTimestamp = {}
-local watchAnimals = {}
-local shotHistory = {}
-local rarityCache = {}
-local batchQueue = {}
-local batchSet = {}
+--[[============================================================
+    PETA SAMBUNGAN FITUR (TERPISAH PER ID CARD)
+    ------------------------------------------------------------
+    Setiap fitur mempunyai callback ON, OFF, dan/atau SELECT sendiri.
+    Isi callback yang sesuai dengan fungsi game milikmu.
+    Jangan menaruh satu callback umum yang menyalakan semua fitur.
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local HerdWatch = nil
-pcall(function()
-    -- Mencari RemoteEvent HerdWatch secara otomatis di ReplicatedStorage
-    HerdWatch = ReplicatedStorage:FindFirstChild("HerdWatch", true)
-end)
+    Contoh pengisian:
+      FeatureHooks.autoSnipe.on = function() -- fungsi Auto Snipe end
+      FeatureHooks.autoSnipe.off = function() -- hentikan Auto Snipe end
+      FeatureHooks.autoSnipe.select = function(value) -- pilihan Auto Snipe end
 
+    Callback sengaja nil karena file sumber ini hanya berisi UI; tidak ada
+    implementasi aksi game/RemoteEvent untuk fitur-fitur di bawah.
+============================================================]]
 local FeatureHooks = {
-    autoSnipe          = {
-        on = function()
-            running = true
-            brutalScanActive = true
-            pcall(function()
-                local arr = {}
-                for i = 1, 18 do
-                    if not next(activeZonesConfig) or activeZonesConfig["Zona " .. tostring(i)] == true then
-                        table.insert(arr, i)
-                    end
-                end
-                if #arr > 0 and HerdWatch then
-                    HerdWatch:FireServer(arr)
-                end
-            end)
-        end,
-        off = function()
-            running = false
-            brutalScanActive = false
-            zoneResult = {}
-            zoneTimestamp = {}
-            watchAnimals = {}
-            shotHistory = {}
-            rarityCache = {}
-            batchQueue = {}
-            batchSet = {}
-        end,
-        select = nil
-    },
+    autoSnipe          = { on = nil, off = nil, select = nil },
     selectedRarty      = { select = nil },
     selectedLockTargetPet = { select = nil },
     autoIndex          = { on = nil, off = nil, select = nil },
-    selectedZones      = {
-        select = function(zones)
-            activeZonesConfig = zones or {}
-            if running and HerdWatch then
-                pcall(function()
-                    local arr = {}
-                    for i = 1, 18 do
-                        if activeZonesConfig["Zona " .. tostring(i)] == true then
-                            table.insert(arr, i)
-                        end
-                    end
-                    if #arr > 0 then
-                        HerdWatch:FireServer(arr)
-                    end
-                end)
-            end
-        end
-    },
+    selectedZones      = { select = nil },
     autoBuyWeapon      = { on = nil, off = nil },
     autoUpgradeBase    = { on = nil, off = nil },
     autoBuyTraining    = { on = nil, off = nil },
@@ -252,6 +201,9 @@ local function callFeatureHook(stateKey, action, value)
     if type(callback) == "function" then
         local ok, err = pcall(callback, value)
         if not ok then warn("[ZorX] Hook " .. stateKey .. "." .. action .. " gagal: " .. tostring(err)) end
+    else
+        -- Penanda eksplisit: sambungan fitur ini belum diisi oleh kode aksi game.
+        -- Tidak memanggil hook fitur lain agar toggle tidak saling mengaktifkan.
     end
 end
 
@@ -267,6 +219,9 @@ ScreenGui.IgnoreGuiInset = true
 ScreenGui.DisplayOrder = 10
 ScreenGui.Parent = guiParent
 
+-- ============================================================
+-- FIX: ForceDestroyAll sekarang didefinisikan
+-- ============================================================
 local licenseConnection
 local fpsConnection
 local rainbowConnection
@@ -367,6 +322,8 @@ local function createTopRightNotification(titleText, messageText, iconId, durati
 	nDesc.TextSize = 10
 	nDesc.TextXAlignment = Enum.TextXAlignment.Left
 	nDesc.TextYAlignment = Enum.TextYAlignment.Center
+	nDesc.TextWrapped = false
+	nDesc.TextTruncate = Enum.TextTruncate.AtEnd
 	nDesc.ZIndex = 1001
 	nDesc.Parent = notif
 
@@ -1086,6 +1043,7 @@ local function StartCountdown()
 end
 StartCountdown()
 
+-- FIX: cek lisensi tidak mematikan UI kalau jaringan/Firebase error
 task.spawn(function()
 	while alive and task.wait(5) do
 		if reqFunc then
@@ -1114,6 +1072,7 @@ task.spawn(function()
 				end
 			end)
 
+			-- Kalau tidak ada respons sama sekali (offline/error), anggap masih valid
 			if gotResponse and not isStillValid then
 				warn("[ZORX] Lisensi kamu telah dicabut / di-reset oleh Admin!")
 				ForceDestroyAll()
@@ -1504,6 +1463,9 @@ local chatUI = nil
 _G.IsInPrivateMode = function() return isInPrivateMode end
 _G.GetPrivateTarget = function() return currentPrivateTarget end
 
+-- ============================================================
+-- RENDER INCOMING CARDS
+-- ============================================================
 local function renderIncomingCards()
 	if not chatUI or not chatUI.incomingList then return end
 	local list = chatUI.incomingList
@@ -1658,6 +1620,7 @@ local function loadLiveChat()
 	chatContainer.BackgroundTransparency = 1
 	chatContainer.Parent = Scroll
 
+	-- HEADER PRIVATE MODE
 	local privateHeader = Instance.new("Frame")
 	privateHeader.Name = "PrivateHeader"
 	privateHeader.Size = UDim2.new(1, 0, 0, 38)
@@ -1737,6 +1700,7 @@ local function loadLiveChat()
 	cpBtnIcon.ScaleType = Enum.ScaleType.Fit
 	cpBtnIcon.Parent = closePrivateBtn
 
+	-- PANEL INCOMING MESSAGE
 	local privatePanel = Instance.new("Frame")
 	privatePanel.Name = "PrivatePanel"
 	privatePanel.Size = UDim2.new(0, 190, 0, 105)
@@ -1867,6 +1831,7 @@ local function loadLiveChat()
 	prdCorner.CornerRadius = UDim.new(1, 0)
 	prdCorner.Parent = privateRedDot
 
+	-- AREA PESAN (FIX: ukuran konsisten dengan tinggi input 34 + margin 6)
 	local msgScroll = Instance.new("ScrollingFrame")
 	msgScroll.Name = "MsgScroll"
 	msgScroll.Size = isInPrivateMode and UDim2.new(1, 0, 1, -88) or UDim2.new(1, 0, 1, -46)
@@ -1890,6 +1855,7 @@ local function loadLiveChat()
 	msgPad.PaddingRight = UDim.new(0, 4)
 	msgPad.Parent = msgScroll
 
+	-- INPUT
 	local inputFrame = Instance.new("Frame")
 	inputFrame.Name = "InputFrame"
 	inputFrame.Size = UDim2.new(1, 0, 0, 34)
@@ -2176,6 +2142,7 @@ local function loadLiveChat()
 			end)
 		end
 
+		-- FIX: ambil hanya pesan privat untuk kita (bukan seluruh node private)
 		pcall(function()
 			local url = DB .. "/private/" .. player.Name .. ".json"
 			local res = reqFunc({ Url = url, Method = "GET" })
@@ -2237,6 +2204,9 @@ local function loadLiveChat()
 	end)
 end
 
+-- ============================================================
+-- SIDEBAR BUTTON
+-- ============================================================
 local function createSidebarButton(text, order, iconId, onClick)
 	local btn = Instance.new("TextButton")
 	btn.Name = text
@@ -2314,6 +2284,8 @@ local function createSidebarButton(text, order, iconId, onClick)
 	return btn
 end
 
+-- FIX: RBXScriptSignal tidak punya :Fire(); pill cukup toggle panel
+-- (pill ini hanya tampil saat tab Live Chat aktif)
 chatPill.MouseButton1Click:Connect(function()
 	_G.ToggleChatPanelFromPill()
 end)
@@ -2383,6 +2355,9 @@ rainbowConnection = RunService.Heartbeat:Connect(function()
 	SidebarDivider.BackgroundColor3 = rainbowColor
 end)
 
+-- ============================================================
+-- PANEL ABOUT
+-- ============================================================
 local function loadAboutPanel()
 	clearContent()
 
@@ -2467,6 +2442,9 @@ local function loadAboutPanel()
 	registerBorder(iStroke)
 end
 
+-- ============================================================
+-- PANEL INFO
+-- ============================================================
 local function loadInfoPanel()
 	clearContent()
 
@@ -2666,6 +2644,9 @@ local function loadInfoPanel()
 	end)
 end
 
+-- ============================================================
+-- PANEL SETTINGS
+-- ============================================================
 local function loadSetingsPanel()
 	clearContent()
 
@@ -2884,6 +2865,7 @@ local function loadSetingsPanel()
 		isOpen = not isOpen
 		if isOpen then
 			local count = refreshPopup()
+			-- FIX: hitung posisi relatif terhadap PopupLayer (bukan layar)
 			local absPos = dropBox.AbsolutePosition
 			local absSize = dropBox.AbsoluteSize
 			local layerPos = PopupLayer.AbsolutePosition
@@ -2898,6 +2880,9 @@ local function loadSetingsPanel()
 	end)
 end
 
+-- ============================================================
+-- UI-ONLY COMPONENTS (BELUM TERHUBUNG KE AKSI GAME)
+-- ============================================================
 local function createUiOnlySectionLabel(text, order)
     local label = Instance.new("TextLabel")
     label.Name = "Section_" .. string.gsub(text, "%s+", "_")
@@ -2960,6 +2945,8 @@ local function createUiOnlyToggle(title, description, order, stateKey)
     descLabel.ZIndex = 2
     descLabel.Parent = card
 
+    -- Checkbox compact ala referensi: OFF gelap terlihat jelas,
+    -- ON putih dengan centang hitam. Tetap UI-only.
     local enabled = uiOnlyToggles[stateKey] == true
     local toggle = Instance.new("TextButton")
     toggle.Name = "ToggleButton"
@@ -3170,6 +3157,7 @@ local function createUiOnlyDropdown(title, description, order, stateKey, options
                         popup.Size = UDim2.new(0, 125, 0, 0)
                     end
                     updateDisplay()
+                    -- Sambungan SELECT khusus dropdown ini (stateKey/ID card sendiri).
                     callFeatureHook(stateKey, "select", uiOnlySelections[stateKey])
                     if multiSelect then refreshOptions() end
                 end)
@@ -3196,12 +3184,17 @@ local function createUiOnlyDropdown(title, description, order, stateKey, options
     updateDisplay()
 end
 
+-- ============================================================
+-- PANEL FARM (SEMUA KOMPONEN UI-ONLY)
+-- ============================================================
 local function loadFarmPanel()
     clearContent()
     local order = 1
 
     createUiOnlySectionLabel("Farm", order); order += 1
 
+    -- [ID CARD: selectedZones] SELECT -> FeatureHooks.selectedZones.select
+    -- Select Zone: multi-select None + Zona 1-18.
     local dropdownRow = Instance.new("Frame")
     dropdownRow.Name = "Dropdown_SelectZone"
     dropdownRow.Size = UDim2.new(1, -10, 0, 42)
@@ -3373,10 +3366,12 @@ local function loadFarmPanel()
                 if zoneName == "None" then
                     table.clear(selectedZones)
                 else
+                    -- Memilih beberapa zona sekaligus; klik ulang untuk membatalkan.
                     selectedZones[zoneName] = not selectedZones[zoneName] or nil
                 end
 
                 updateZoneDisplay()
+                -- Sambungan SELECT ZONE terpisah; tidak mengubah pilihan pet/fitur lain.
                 callFeatureHook("selectedZones", "select", table.clone(selectedZones))
                 refreshZonePopup()
             end)
@@ -3397,6 +3392,7 @@ local function loadFarmPanel()
             )
 
             popup.Visible = true
+            -- Tampilkan maksimal 8 baris; sisanya digulir dengan scroll.
             popup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
             popupScroll.CanvasPosition = Vector2.new(0, 0)
         else
@@ -3407,21 +3403,29 @@ local function loadFarmPanel()
 
     updateZoneDisplay()
 
+    -- [ID CARD: selectedRarty] SELECT RARITY -> FeatureHooks.selectedRarty.select
     createUiOnlySectionLabel("Rarity", order); order += 1
     createUiOnlyDropdown("Select Rarty", "Pilih rarity", order, "selectedRarty", {}, false); order += 1
+    -- [ID CARD: autoSnipe] ON/OFF -> FeatureHooks.autoSnipe.on / .off
     createUiOnlySectionLabel("Auto Snipe", order); order += 1
     createUiOnlyToggle("Auto Snipe", "Hook Auto Snipe terpisah", order, "autoSnipe"); order += 1
+    -- [ID CARD: selectedLockTargetPet] SELECT -> FeatureHooks.selectedLockTargetPet.select
     createUiOnlySectionLabel("Lock Target Pet", order); order += 1
     createUiOnlyDropdown("Lock Target Pet", "Pilih target pet", order, "selectedLockTargetPet", {}, false); order += 1
+    -- [ID CARD: autoIndex] ON/OFF -> FeatureHooks.autoIndex.on / .off
     createUiOnlySectionLabel("Auto Index", order); order += 1
     createUiOnlyToggle("Auto Index", "Hook Auto Index terpisah", order, "autoIndex")
 end
 
+-- ============================================================
+-- PANEL MISC (SEMUA KOMPONEN UI-ONLY)
+-- ============================================================
 local function loadMiscPanel()
     clearContent()
     local order = 1
     createUiOnlySectionLabel("Misc", order); order += 1
 
+    -- Setiap baris mempunyai key/ID card dan hook ON/OFF masing-masing.
     local miscItems = {
         {"Auto Buy Weapon", "autoBuyWeapon", "toggle"},
         {"Auto Upgrade Base", "autoUpgradeBase", "toggle"},
@@ -3429,6 +3433,7 @@ local function loadMiscPanel()
         {"Auto Train X2 Boost", "autoTrainX2Boost", "toggle"},
         {"Auto Equip Best Pet", "autoEquipBestPet", "toggle"},
         {"Auto Sell All", "autoSellAll", "toggle"},
+        -- [ID CARD: selectedPetsToSell] SELECT -> FeatureHooks.selectedPetsToSell.select
         {"Select Pet To Sell", "selectedPetsToSell", "multi"},
     }
     for _, item in ipairs(miscItems) do
@@ -3436,6 +3441,7 @@ local function loadMiscPanel()
         if item[3] == "multi" then
             createUiOnlyDropdown(item[1], "Bisa pilih lebih dari satu", order, item[2], {}, true)
         else
+            -- [ID CARD: <item[2]>] ON/OFF -> FeatureHooks.<item[2]>.on / .off
             createUiOnlyToggle(item[1], "Hook terpisah - aksi game belum diisi", order, item[2])
         end
         order += 1
@@ -3478,6 +3484,9 @@ end
 
 loadAboutPanel()
 
+-- ============================================================
+-- UI ANNOUNCEMENT
+-- ============================================================
 local AnnouncPanel = Instance.new("Frame")
 AnnouncPanel.Name = "AnnouncPanel"
 AnnouncPanel.Size = UDim2.new(0, 260, 0, 42)
@@ -3661,7 +3670,6 @@ _G.AddAnnouncement = function(text)
 	msgLabel.BackgroundTransparency = 1
 	msgLabel.Text = text
 	msgLabel.TextColor3 = Colors.Text
-	devl:GetAsync("")
 	msgLabel.Font = Enum.Font.Gotham
 	msgLabel.TextSize = 12
 	msgLabel.TextWrapped = true
@@ -3699,7 +3707,7 @@ _G.AddAnnouncement = function(text)
 
 	local dislikeBtn = Instance.new("ImageButton")
 	dislikeBtn.Name = "DislikeBtn"
-	dislinkBtn.Size = UDim2.new(0, 14, 0, 14)
+	dislikeBtn.Size = UDim2.new(0, 14, 0, 14)
 	dislikeBtn.BackgroundTransparency = 1
 	dislikeBtn.Image = "rbxassetid://115295848024534"
 	dislikeBtn.ImageColor3 = Color3.fromRGB(255, 255, 255)
@@ -3770,4 +3778,4 @@ apCloseBtn.MouseButton1Click:Connect(function()
 	AnnouncPanel.Size = UDim2.new(0, 260, 0, 42)
 end)
 
-print("ZORX Hub - FULL FIX + Auto Snipe & Select Zone Loaded!")
+print("ZORX Hub - FULL FIX Loaded!")
