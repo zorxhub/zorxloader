@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (MESIN PENEMBAK + FILTER RARITY)
+-- AUTO SNIPE CORE (MESIN PENEMBAK + FILTER RARITY & ZONA)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
@@ -3560,7 +3560,7 @@ local function getRemotes()
 end
 
 -- ============================================================
--- DATA ZONA & RARITY (UNTUK FILTER NAMA HEWAN)
+-- DATA ZONA & RARITY
 -- ============================================================
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
@@ -3585,7 +3585,6 @@ local ZONE_DATA = {
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
 
--- Helper untuk mendeteksi rarity hewan
 local ANIMAL_RARITY_MAP = {}
 for _, zone in pairs(ZONE_DATA) do
     for rar, list in pairs(zone.rarities) do
@@ -3598,6 +3597,18 @@ end
 local function cleanName(n)
     n = tostring(n):lower():gsub("%s*#%d+",""):gsub("%s*%(.*%)",""):gsub("%s*%[.*%]","")
     return n:gsub("^%s+",""):gsub("%s+$","")
+end
+
+-- Cek apakah nama pet benar-benar ada di data zona tersebut
+local function isPetInZone(petName, zoneIdx)
+    if not petName or not ZONE_DATA[zoneIdx] then return false end
+    local cName = cleanName(petName)
+    for rar, list in pairs(ZONE_DATA[zoneIdx].rarities) do
+        for _, name in ipairs(list) do
+            if cleanName(name) == cName then return true end
+        end
+    end
+    return false
 end
 
 local function getAnimalRarity(a)
@@ -3653,12 +3664,23 @@ local function connectWatch()
                 for _, animal in pairs(arg) do
                     if type(animal) == "table" and animal.Id then
                         local az = animal.Zone or animal._Zone
-                        local azStr = "Zona " .. tostring(az)
-                        local nameStr = ZONE_DATA[az] and ZONE_DATA[az].name
+                        local isTarget = false
                         
-                        local isZoneSelected = (not az) or selectedZones[azStr] or (nameStr and selectedZones[nameStr])
+                        if az then
+                            local azStr = "Zona " .. tostring(az)
+                            local nameStr = ZONE_DATA[az] and ZONE_DATA[az].name
+                            isTarget = selectedZones[azStr] or (nameStr and selectedZones[nameStr])
+                        else
+                            -- Fallback: Jika server tidak kirim zona, cek nama pet dari zona yang dipilih
+                            for i = 1, 18 do
+                                if (selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name])) and isPetInZone(animal.Name, i) then
+                                    isTarget = true
+                                    break
+                                end
+                            end
+                        end
                         
-                        if isZoneSelected then
+                        if isTarget then
                             local rar = getAnimalRarity(animal)
                             if shouldFire(rar) then
                                 fireAnimal(animal.Id)
@@ -3697,9 +3719,12 @@ local function startSnipe()
                     if ok and type(res) == "table" then
                         for _, a in ipairs(res) do
                             if a and a.Id and a.Name then
-                                local rar = getAnimalRarity(a)
-                                if shouldFire(rar) then
-                                    fireAnimal(a.Id)
+                                -- BACA NAMA PET: Pastikan pet ini memang ada di list zona z
+                                if isPetInZone(a.Name, z) then
+                                    local rar = getAnimalRarity(a)
+                                    if shouldFire(rar) then
+                                        fireAnimal(a.Id)
+                                    end
                                 end
                             end
                         end
@@ -3718,13 +3743,12 @@ local function stopSnipe()
 end
 
 -- ============================================================
--- PANEL UI (ZONA, RARITY, AUTO SNIPE)
+-- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
     local order = 1
 
-    -- State untuk Popup agar tidak saling menimpa
     local zPopupVisible = false
     local rPopupVisible = false
     local zPopupFrame, rPopupFrame = nil, nil
@@ -3811,7 +3835,7 @@ local function loadSniperPanel()
     popup.ZIndex = 100
     popup.ClipsDescendants = true
     popup.Parent = PopupLayer
-    zPopupFrame = popup -- Simpan referensi
+    zPopupFrame = popup
 
     Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 5)
     local popupStroke = Instance.new("UIStroke", popup)
@@ -3883,7 +3907,7 @@ local function loadSniperPanel()
 
     dropBox.MouseButton1Click:Connect(function()
         if not zPopupVisible then
-            closePopups() -- Tutup popup lain dulu
+            closePopups()
             zPopupVisible = true
             refreshZonePopup()
             popup.Visible = true
@@ -3959,7 +3983,7 @@ local function loadSniperPanel()
     rPopup.ZIndex = 100
     rPopup.ClipsDescendants = true
     rPopup.Parent = PopupLayer
-    rPopupFrame = rPopup -- Simpan referensi
+    rPopupFrame = rPopup
 
     Instance.new("UICorner", rPopup).CornerRadius = UDim.new(0, 5)
     local rpStroke = Instance.new("UIStroke", rPopup)
@@ -3989,6 +4013,26 @@ local function loadSniperPanel()
     rPad.PaddingLeft = UDim.new(0, 5)
     rPad.PaddingRight = UDim.new(0, 5)
 
+    -- Ambil daftar rarity yang HANYA ADA di zona yang dipilih
+    local function getAvailableRarities()
+        local available = {}
+        local hasZone = false
+        for i = 1, 18 do
+            if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then
+                hasZone = true
+                for rar, _ in pairs(ZONE_DATA[i].rarities) do
+                    available[rar] = true
+                end
+            end
+        end
+        if not hasZone then
+            for _, rar in ipairs(RARITY_LIST) do
+                available[rar] = true
+            end
+        end
+        return available
+    end
+
     local function updateRarityDisplay()
         local count = 0
         for _, sel in pairs(SNIPE.rarities) do if sel then count += 1 end end
@@ -3998,36 +4042,48 @@ local function loadSniperPanel()
     local function refreshRarityPopup()
         for _, child in ipairs(rScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
         
+        local available = getAvailableRarities()
+        
+        -- Hapus rarity yang terlanjur dicentang jika zona diubah dan rarity tsb tidak ada
+        for rar, sel in pairs(SNIPE.rarities) do
+            if sel and not available[rar] then
+                SNIPE.rarities[rar] = nil
+            end
+        end
+        updateRarityDisplay()
+        
         for index, rar in ipairs(RARITY_LIST) do
-            local isSelected = SNIPE.rarities[rar] == true
-            
-            local item = Instance.new("TextButton")
-            item.Size = UDim2.new(1, -6, 0, 27)
-            item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
-            item.BackgroundTransparency = isSelected and 0 or 1
-            item.Text = (isSelected and "✓  " or "    ") .. rar
-            item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
-            item.Font = Enum.Font.GothamMedium
-            item.TextSize = 10
-            item.TextXAlignment = Enum.TextXAlignment.Left
-            item.AutoButtonColor = false
-            item.LayoutOrder = index
-            item.ZIndex = 102
-            item.Parent = rScroll
-            Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
-            Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
+            if available[rar] then
+                local isSelected = SNIPE.rarities[rar] == true
+                
+                local item = Instance.new("TextButton")
+                item.Size = UDim2.new(1, -6, 0, 27)
+                item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
+                item.BackgroundTransparency = isSelected and 0 or 1
+                item.Text = (isSelected and "✓  " or "    ") .. rar
+                item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
+                item.Font = Enum.Font.GothamMedium
+                item.TextSize = 10
+                item.TextXAlignment = Enum.TextXAlignment.Left
+                item.AutoButtonColor = false
+                item.LayoutOrder = index
+                item.ZIndex = 102
+                item.Parent = rScroll
+                Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
+                Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
 
-            item.MouseButton1Click:Connect(function()
-                SNIPE.rarities[rar] = not SNIPE.rarities[rar] or nil
-                updateRarityDisplay()
-                refreshRarityPopup()
-            end)
+                item.MouseButton1Click:Connect(function()
+                    SNIPE.rarities[rar] = not SNIPE.rarities[rar] or nil
+                    updateRarityDisplay()
+                    refreshRarityPopup()
+                end)
+            end
         end
     end
 
     rBox.MouseButton1Click:Connect(function()
         if not rPopupVisible then
-            closePopups() -- Tutup popup lain dulu
+            closePopups()
             rPopupVisible = true
             refreshRarityPopup()
             rPopup.Visible = true
@@ -4078,7 +4134,7 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = "Otomatis Snipe" -- Diubah dari "Hook Auto Snipe terpisah"
+    descLabel.Text = "Otomatis Snipe"
     descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
@@ -4120,7 +4176,7 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err
                 descLabel.TextColor3 = Colors.Red
                 task.wait(2)
-                descLabel.Text = "Otomatis Snipe" -- Error revert
+                descLabel.Text = "Otomatis Snipe"
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
