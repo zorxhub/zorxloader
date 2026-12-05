@@ -3539,7 +3539,7 @@ print("ZORX Hub - FULL FIX Loaded!")
 
 
 -- ============================================================
--- AUTO SNIPE FINAL v13 (HERDWATCH + HERDSPAWN + FILTER)
+-- AUTO SNIPE FINAL v15 (NAMA ZONA + AUTO-RECONNECT)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3569,7 +3569,7 @@ local function getRemotes()
     local rem = SR_Services:FindFirstChild("Remotes")
     if not rem then return nil end
     local hspawn = rem:FindFirstChild("HerdSpawn")
-    local hwatch = rem:FindFirstChild("HerdWatch") -- INI KUNCINYA
+    local hwatch = rem:FindFirstChild("HerdWatch")
     local hs = rem:FindFirstChild("HerdShoot")
     local fx = rem:FindFirstChild("ShotFx")
     if not (hspawn and hs and hwatch) then return nil end
@@ -3577,7 +3577,7 @@ local function getRemotes()
     return SNIPE.remotes
 end
 
--- DATA ZONA
+-- DATA ZONA LENGKAP
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
     [2] = { name = "Forest", rarities = { Common={"Mushroom Man","Fox"}, Uncommon={"Owl","Deer","Boar"}, Rare={"Bear","Moose"}, Epic={"Forest Stag"} }},
@@ -3654,10 +3654,9 @@ local function fireAnimal(id, name)
     local hasZone = false
     for _ in pairs(SNIPE.zones) do hasZone = true; break end
     if hasZone then
-        if not zoneId or not SNIPE.zones["Zona " .. zoneId] then 
-            local zoneName = zoneId and ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
-            if not (zoneName and SNIPE.zones[zoneName]) then return end
-        end
+        if not zoneId then return end
+        local zoneName = ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
+        if not (SNIPE.zones["Zona " .. zoneId] or (zoneName and SNIPE.zones[zoneName])) then return end
     end
 
     -- Cegah spam
@@ -3676,19 +3675,19 @@ local function fireAnimal(id, name)
     print("[SNIPE] 🔫 Nembak:", name, "| ID:", id, "| Rarity:", rar, "| Zona:", zoneId or "?")
 end
 
--- Fungsi buat ngirim HerdWatch sesuai zona yang dicentang
+-- FUNGSI NGIRIM HERDWATCH (NONTON ZONA)
 local function updateHerdWatch()
     local R = getRemotes()
     if not R or not R.watch then return end
     
     local zonesArr = {}
-    -- Kalau nggak ada zona yang dicentang, kirim semua (1-18)
     local hasZone = false
     for _ in pairs(SNIPE.zones) do hasZone = true; break end
     
     if hasZone then
         for i = 1, 18 do
-            if SNIPE.zones["Zona " .. i] or (ZONE_DATA[i] and SNIPE.zones[ZONE_DATA[i].name]) then
+            local zoneName = ZONE_DATA[i] and ZONE_DATA[i].name
+            if SNIPE.zones["Zona " .. i] or (zoneName and SNIPE.zones[zoneName]) then
                 table.insert(zonesArr, i)
             end
         end
@@ -3701,9 +3700,9 @@ local function updateHerdWatch()
     end
 end
 
--- Listener HerdSpawn
+-- LISTENER HERDSPAWN DENGAN AUTO-RECONNECT
 local function connectSpawn()
-    if SNIPE.connSpawn then return end
+    if SNIPE.connSpawn then SNIPE.connSpawn:Disconnect() end
     local R = getRemotes()
     if not R then return end
     
@@ -3730,17 +3729,28 @@ end
 local function startSnipe()
     local R = getRemotes()
     if not R then return false, "Remote tidak ada!" end
-    connectSpawn()
+    
     SNIPE.active = true
     
     -- LANGSUNG KIRIM HERDWATCH PERTAMA KALI
     updateHerdWatch()
     
-    -- LOOP KIRIM HERDWATCH TIAP 1 DETIK (BIAR SERVER TERUS NGEH)
+    -- LOOP: 
+    -- 1. Kirim HerdWatch tiap 1 detik (biar server terus kirim data)
+    -- 2. Refresh koneksi tiap 3 detik (biar gak cuma jalan 1x)
     if SNIPE.loopThread then task.cancel(SNIPE.loopThread) end
     SNIPE.loopThread = task.spawn(function()
+        local tick = 0
         while SNIPE.active do
             updateHerdWatch()
+            connectSpawn() -- RE-CONNECT terus biar gak putus
+            
+            tick = tick + 1
+            if tick >= 5 then
+                tick = 0
+                SNIPE.shotHistory = {} -- Reset history biar bisa nembak ID yang sama lagi
+            end
+            
             task.wait(1)
         end
     end)
@@ -3756,7 +3766,7 @@ local function stopSnipe()
 end
 
 -- ============================================================
--- PANEL UI (Sama kayak sebelumnya, nggak diubah)
+-- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -3800,7 +3810,11 @@ local function loadSniperPanel()
     local popupList = Instance.new("UIListLayout", popupScroll); popupList.SortOrder = Enum.SortOrder.LayoutOrder; popupList.Padding = UDim.new(0, 3)
     local popupPad = Instance.new("UIPadding", popupScroll); popupPad.PaddingTop = UDim.new(0, 5); popupPad.PaddingBottom = UDim.new(0, 5); popupPad.PaddingLeft = UDim.new(0, 5); popupPad.PaddingRight = UDim.new(0, 5)
 
-    local zoneList = {"None"}; for i = 1, 18 do table.insert(zoneList, "Zona " .. i) end
+    -- LIST NAMA ZONA (BUKAN ANGKA)
+    local zoneList = {"None"}
+    for i = 1, 18 do 
+        table.insert(zoneList, ZONE_DATA[i] and ZONE_DATA[i].name or ("Zona " .. i)) 
+    end
     
     local function updateZoneDisplay()
         local count = 0; for _, isSel in pairs(SNIPE.zones) do if isSel then count += 1 end end
@@ -3816,7 +3830,7 @@ local function loadSniperPanel()
             item.MouseButton1Click:Connect(function()
                 if zoneName == "None" then table.clear(SNIPE.zones) else SNIPE.zones[zoneName] = not SNIPE.zones[zoneName] or nil end
                 updateZoneDisplay(); refreshZonePopup()
-                if SNIPE.active then updateHerdWatch() end -- LANGSUNG UPDATE KALAU LAGI AKTIF
+                if SNIPE.active then updateHerdWatch() end 
             end)
         end
     end
@@ -3890,4 +3904,4 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ Full System (Watch + Spawn + Filter) Loaded!")
+print("[SNIPE] ✅ v15 Loaded: Nama Zona & Auto-Reconnect!")
