@@ -3538,15 +3538,13 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (OPTIMAL TURBO - ANTI JAM)
+-- AUTO SNIPE CORE (FPS OVERDRIVE - 0 DELAY)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
     active = false, remotes = nil,
-    shotHistory = {}, batchQueue = {}, batchSet = {}, frame = 0
+    shotHistory = {}, batchQueue = {}, batchSet = {}
 }
-
-RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
 -- DAFTAR NAMA ZONA
 local ZONE_NAMES = {
@@ -3567,14 +3565,10 @@ local function getRemotes()
 end
 
 -- ============================================================
--- SISTEM ANTREAN TEMBAK (SPAM INSTAN)
+-- SISTEM ANTREAN TEMBAK (FPS BASED)
 -- ============================================================
 local function queueFire(id)
     if not id or SNIPE.batchSet[id] then return end
-    local lastFrame = SNIPE.shotHistory[id]
-    -- Skip 3 frame (~0.05 detik)
-    if lastFrame and (SNIPE.frame - lastFrame) < 3 then return end 
-    
     SNIPE.batchSet[id] = true
     table.insert(SNIPE.batchQueue, id)
 end
@@ -3584,29 +3578,20 @@ local function flushBatch()
     local R = getRemotes()
     if not R then return end
     
-    local nf = SNIPE.frame
+    -- Tembak semua yang ada di antrean di frame ini juga
     for _, id in ipairs(SNIPE.batchQueue) do
         SNIPE.batchSet[id] = nil
-        SNIPE.shotHistory[id] = nf
-        
-        -- Triple Tap
         R.shoot:FireServer(id)
-        R.shoot:FireServer(id)
-        task.defer(function() R.shoot:FireServer(id) end)
+        R.shoot:FireServer(id) -- Double tap
     end
     table.clear(SNIPE.batchQueue)
 end
 
+-- Proses tembakan setiap frame (secepat FPS kamu)
 RunService.RenderStepped:Connect(function()
     if SNIPE.active then flushBatch() end
 end)
-RunService.Heartbeat:Connect(function()
-    if SNIPE.active and #SNIPE.batchQueue > 0 then flushBatch() end
-end)
 
--- ============================================================
--- SISTEM WATCH & SCAN
--- ============================================================
 local watchConnected = false
 local function connectWatch()
     if watchConnected then return end
@@ -3673,45 +3658,41 @@ local function startSnipe()
     table.clear(SNIPE.batchQueue)
     table.clear(SNIPE.batchSet)
     
-    -- 1. AUTO REFRESH WATCH (Jeda 0.5s biar aman)
+    -- Refresh Watch setiap frame (Sangat Spam)
     task.spawn(function()
-        while alive and SNIPE.active do
+        while SNIPE.active do
             subscribeWatch()
-            task.wait(0.5)
+            RunService.RenderStepped:Wait()
         end
     end)
     
-    -- 2. WORKER SCAN (8 Worker, jeda 0.1s)
+    -- WORKER SCAN (Full FPS, Tanpa Jeda)
     local workerCursor = 1
-    local function getNextZone()
-        local arr = getZonesArr()
-        if #arr == 0 then return nil end
-        local z = arr[(workerCursor % #arr) + 1]
-        workerCursor = workerCursor + 1
-        return z
-    end
-
     for w = 1, 8 do
         task.spawn(function()
-            while alive and SNIPE.active do
+            while SNIPE.active do
                 local R = getRemotes()
-                local z = getNextZone()
-                if R and z then
-                    local ok, res = pcall(function() return R.list:InvokeServer(z) end)
-                    if ok and type(res) == "table" then
-                        for _, a in ipairs(res) do
-                            if a and a.Id then
-                                queueFire(a.Id)
+                local arrZones = getZonesArr()
+                
+                if R and #arrZones > 0 then
+                    local z = arrZones[(workerCursor % #arrZones) + 1]
+                    workerCursor = workerCursor + 1
+                    
+                    -- Panggil InvokeServer (Asinkron tanpa nge-blok frame)
+                    task.spawn(function()
+                        local ok, res = pcall(function() return R.list:InvokeServer(z) end)
+                        if ok and type(res) == "table" then
+                            for _, a in ipairs(res) do
+                                if a and a.Id then
+                                    queueFire(a.Id)
+                                end
                             end
                         end
-                        task.wait(0.1) -- Jeda normal (100ms)
-                    else
-                        -- Kalau server nolak/kena limit, istirahat 0.5 detik
-                        task.wait(0.5) 
-                    end
-                else
-                    task.wait(0.1)
+                    end)
                 end
+                
+                -- INI KUNCINYA: Nunggu frame berikutnya (FPS-based), bukan delay detik
+                RunService.RenderStepped:Wait()
             end
         end)
     end
@@ -3939,7 +3920,7 @@ local function loadSniperPanel()
     titleLabel.Size = UDim2.new(1, -62, 0, 16)
     titleLabel.Position = UDim2.new(0, 10, 0, 6)
     titleLabel.BackgroundTransparency = 1
-    titleLabel.Text = "Auto Snipe (Turbo)"
+    titleLabel.Text = "Auto Snipe (FPS Overdrive)"
     titleLabel.TextColor3 = Colors.Text
     titleLabel.Font = Enum.Font.GothamSemibold
     titleLabel.TextSize = 11
@@ -3951,7 +3932,7 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = SNIPE.active and "AKTIF" or "Hook Auto Snipe terpisah"
+    descLabel.Text = SNIPE.active and "AKTIF (0 Delay)" or "Hook Auto Snipe terpisah"
     descLabel.TextColor3 = SNIPE.active and Color3.fromRGB(100, 255, 150) or Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
@@ -3997,7 +3978,7 @@ local function loadSniperPanel()
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
-            descLabel.Text = "AKTIF (Turbo)"
+            descLabel.Text = "AKTIF (Overdrive)"
             descLabel.TextColor3 = Color3.fromRGB(100, 255, 150)
         else
             stopSnipe()
