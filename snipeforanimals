@@ -3781,7 +3781,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (MESIN PENEMBAK & STRICT FILTER)
+-- AUTO SNIPE CORE (MESIN PENEMBAK)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
@@ -3804,32 +3804,22 @@ end
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Eternal","Cosmic","Immortal","Mystery","Event"}
 
--- LOGIKA STRICT FILTER (JIKA TIDAK COCOK, JANGAN TEMBAK SAMA SEKALI)
+-- FUNGSI FILTER UTAMA
 local function shouldFire(rar)
     local hasFilter = false
     for _, v in pairs(SNIPE.rarities) do 
         if v then hasFilter = true; break end 
     end
-    
-    -- Jika tidak ada rarity yang dicentang, JANGAN tembak (biar ga asal tembak)
-    if not hasFilter then return false end 
-    
-    -- HANYA tembak jika rarity persis sama dengan yang dicentang
+    -- Kalau tidak ada rarity yang dicentang, tembak semua
+    if not hasFilter then return true end 
+    -- Kalau ada yang dicentang, HANYA tembak yang cocok
     return SNIPE.rarities[rar] == true 
 end
 
 local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Eternal",[11]="Cosmic",[12]="Immortal",[13]="Mystery",[14]="Event"}
-
--- FIX DETEKSI: Bisa baca angka string (contoh: "4" = Epic)
 local function norm(s)
     if s == nil then return "Common" end
     if type(s) == "number" then return NUM2R[s] or "Common" end
-    
-    if type(s) == "string" then
-        local num = tonumber(s)
-        if num and NUM2R[num] then return NUM2R[num] end
-    end
-
     s = tostring(s):lower():gsub("%s+","")
     if s:find("immortal") or s:find("abadi") then return "Immortal" end
     if s:find("eternal") or s:find("ethernal") then return "Eternal" end
@@ -3847,6 +3837,7 @@ local function norm(s)
     return "Common"
 end
 
+-- DETEKSI RARITY DARI DATA GAME
 local RARITY_FIELDS = {"Rarity","_Rarity","RarityName","RarityId","RarityType","Tier","_Tier","TierName","Grade","_Grade","Rank","Type","_Type","Class","_Class","RarityIndex","RarityValue","Stars","Star","Quality","Element","_Element"}
 local function getRarity(animal)
     if type(animal) ~= "table" then return "Common" end
@@ -3893,15 +3884,17 @@ local function connectWatch()
                     if type(animal) == "table" and animal.Id then
                         local az = animal.Zone or animal._Zone
                         local azStr = "Zona " .. tostring(az)
+                        -- CEK ZONA DULU
                         if not az or selectedZones[azStr] then
                             local rar = SNIPE.rarityCache[animal.Id] or getRarity(animal)
                             SNIPE.rarityCache[animal.Id] = rar
                             
+                            -- CEK FILTER RARITY
                             if shouldFire(rar) then 
-                                print("[AutoSnipe] 🎯 Nembak:", animal.Name, "| Rarity:", rar)
+                                print("[AutoSnipe] 🎯 Target Cocok:", animal.Name, "| Rarity:", rar)
                                 fireAnimal(animal.Id) 
                             else
-                                print("[AutoSnipe] ⏭️ Skip (Bukan Target):", animal.Name, "| Rarity:", rar)
+                                print("[AutoSnipe] ⏭️ Skip:", animal.Name, "| Rarity:", rar)
                             end
                         end
                     end
@@ -3937,7 +3930,6 @@ local function startSnipe()
                             if a and a.Id and a.Name then
                                 local rar = SNIPE.rarityCache[a.Id] or getRarity(a)
                                 SNIPE.rarityCache[a.Id] = rar
-                                -- Hanya nembak kalau lolos filter
                                 if shouldFire(rar) then fireAnimal(a.Id) end
                             end
                         end
