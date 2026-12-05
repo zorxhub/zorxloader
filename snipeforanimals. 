@@ -7563,10 +7563,12 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE & UI (ZONE + RARITY SMART LOCK)
+-- AUTO SNIPE FULL SCRIPT — ZONE + RARTY (GRID IDENTIK)
 -- ============================================================
-local RunService = game:GetService("RunService")
+local RunService  = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local SR_Services = game:GetService("ReplicatedStorage")
+
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
     rarityCache = {}, shotHistory = {}, frame = 0
@@ -7694,7 +7696,13 @@ local ZONE_DATA = {
 }
 
 -- ============================================================
--- REMOTES & RARITY
+-- STATE (kalau belum ada dari parent script)
+-- ============================================================
+if type(selectedZones) ~= "table" then selectedZones = {} end
+if alive == nil then alive = true end
+
+-- ============================================================
+-- REMOTES
 -- ============================================================
 local function getRemotes()
     if SNIPE.remotes then return SNIPE.remotes end
@@ -7708,6 +7716,9 @@ local function getRemotes()
     return SNIPE.remotes
 end
 
+-- ============================================================
+-- RARITY LIST & COLORS
+-- ============================================================
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
 local RARITY_COLORS = {
     Common=Color3.fromRGB(180,180,180), Uncommon=Color3.fromRGB(80,220,120),
@@ -7725,6 +7736,9 @@ local function anyRarity()
     return false
 end
 
+-- ============================================================
+-- NORMALIZER
+-- ============================================================
 local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Ethereal",[11]="Eternal",[12]="Cosmic",[13]="Immortal",[14]="Mystery",[15]="Event"}
 local function norm(s)
     if s == nil then return "Common" end
@@ -7765,7 +7779,7 @@ local function getRarity(a)
 end
 
 -- ============================================================
--- ZONE / RARITY HELPERS
+-- ZONE HELPERS
 -- ============================================================
 local function getZonesArr()
     local arr = {}
@@ -7827,6 +7841,9 @@ local function shouldFire(rar, animalName, zoneId)
     return false
 end
 
+-- ============================================================
+-- FIRE ANIMAL
+-- ============================================================
 local function fireAnimal(id)
     local R = getRemotes()
     if not R or not id then return end
@@ -7837,6 +7854,9 @@ local function fireAnimal(id)
     task.defer(function() pcall(function() R.shoot:FireServer(id) end) end)
 end
 
+-- ============================================================
+-- WATCH CONNECTION
+-- ============================================================
 local watchConnected = false
 local function connectWatch()
     if watchConnected then return end
@@ -7861,6 +7881,9 @@ local function connectWatch()
     end)
 end
 
+-- ============================================================
+-- START / STOP SNIPE
+-- ============================================================
 local function startSnipe()
     if #getZonesArr() == 0 then return false, "Pilih zona dulu!" end
     if not getRemotes() then return false, "Remote tidak ada!" end
@@ -7901,7 +7924,7 @@ local function stopSnipe()
 end
 
 -- ============================================================
--- POPUP UI (ZONE & RARITY — STYLE IDENTIK / DUPLIKAT)
+-- POPUP UI — ZONE & RARTY (GRID IDENTIK)
 -- ============================================================
 local activePopup = nil
 
@@ -7959,9 +7982,7 @@ local function createPopup(titleText, isZona)
     scr.AutomaticCanvasSize = Enum.AutomaticSize.Y
     scr.CanvasSize = UDim2.new(0,0,0,0)
 
-    -- ==============================================
-    -- GRID LAYOUT DIPAKAI UNTUK ZONE & RARITY (SAMA)
-    -- ==============================================
+    -- Grid layout (SAMA untuk Zone & Rarty)
     local grid = Instance.new("UIGridLayout", scr)
     grid.CellSize = UDim2.new(0, 88, 0, 28)
     grid.CellPadding = UDim2.new(0, 4, 0, 4)
@@ -7998,7 +8019,7 @@ local function createPopup(titleText, isZona)
             end)
         end
     else
-        -- ============ SELECT RARTY (DUPLIKAT STYLE ZONE) ============
+        -- ============ SELECT RARTY (GRID STYLE ZONE) ============
         local avail = getAvailableRarities()
         local order = 0
         for _, rar in ipairs(RARITY_LIST) do
@@ -8034,7 +8055,7 @@ local function createPopup(titleText, isZona)
 end
 
 -- ============================================================
--- UI PANEL FARM
+-- UI PANEL FARM / SNIPER
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -8107,16 +8128,19 @@ local function loadSniperPanel()
         return card, s, nil
     end
 
+    -- 1. FARM
     makeHeader("FARM", 1)
     makeCard("Select Zone", "Pilih satu atau beberapa zona", "Pilih Zona", 2, function()
         createPopup("Select Zone", true)
     end)
 
+    -- 2. RARITY
     makeHeader("RARITY", 3)
     makeCard("Select Rarty", "Pilih rarity (otomatis ikut zona)", "Pilih", 4, function()
         createPopup("Select Rarty", false)
     end)
 
+    -- 3. AUTO SNIPE
     makeHeader("AUTO SNIPE", 5)
     local snipeCard = Instance.new("Frame")
     snipeCard.Size = UDim2.new(1, 0, 0, 54)
@@ -8195,4 +8219,7 @@ local function loadSniperPanel()
     end)
 end
 
+-- ============================================================
+-- REGISTER SIDEBAR
+-- ============================================================
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
