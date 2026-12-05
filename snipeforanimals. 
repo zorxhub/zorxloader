@@ -3538,17 +3538,23 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE & UI (PERSIS SEPERTI TAB FARM)
+-- AUTO SNIPE CORE & UI — FULL FIX v2
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
-    rarityCache = {}, shotHistory = {}, frame = 0
+    rarityCache = {}, shotHistory = {}, frame = 0, fired = 0
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
 local function getRemotes()
-    if SNIPE.remotes then return SNIPE.remotes end
+    local cached = SNIPE.remotes
+    if cached then
+        if cached.shoot.Parent and cached.watch.Parent and cached.list.Parent then
+            return cached
+        end
+        SNIPE.remotes = nil
+    end
     local rem = SR_Services:FindFirstChild("Remotes")
     if not rem then return nil end
     local hs = rem:FindFirstChild("HerdShoot")
@@ -3560,7 +3566,7 @@ local function getRemotes()
 end
 
 -- ============================================================
--- ZONE DATA LENGKAP (18 ZONE) + HEWAN PER RARITY
+-- ZONE DATA LENGKAP
 -- ============================================================
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = {
@@ -3691,20 +3697,29 @@ local RARITY_COLORS = {
     Event=Color3.fromRGB(255,140,40),
 }
 
-local function anyRarity()
-    for _, v in pairs(SNIPE.rarities) do if v then return true end end
-    return false
-end
-local function shouldFire(rar)
-    if not anyRarity() then return true end
-    return SNIPE.rarities[rar] == true
+-- Lookup name -> rarity & name -> zone index
+local ANIMAL_RARITY_MAP = {}
+local ZONE_NAME_TO_INDEX = {}
+do
+    for i, zone in pairs(ZONE_DATA) do
+        ZONE_NAME_TO_INDEX[zone.name:lower()] = i
+        for rar, animals in pairs(zone.rarities) do
+            for _, name in ipairs(animals) do
+                ANIMAL_RARITY_MAP[name:lower()] = rar
+            end
+        end
+    end
 end
 
-local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Eternal",[11]="Cosmic",[12]="Immortal",[13]="Mystery",[14]="Event",[15]="Ethereal"}
+-- ============================================================
+-- NORMALIZE & RARITY DETECTION
+-- ============================================================
+local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Ethereal",[11]="Eternal",[12]="Cosmic",[13]="Immortal",[14]="Mystery",[15]="Event"}
 local function norm(s)
-    if s == nil then return "Common" end
-    if type(s) == "number" then return NUM2R[s] or "Common" end
+    if s == nil then return nil end
+    if type(s) == "number" then return NUM2R[s] end
     s = tostring(s):lower():gsub("%s+","")
+    if s == "" then return nil end
     if s:find("immortal") then return "Immortal" end
     if s:find("ethereal") then return "Ethereal" end
     if s:find("eternal") then return "Eternal" end
@@ -3719,36 +3734,98 @@ local function norm(s)
     if s:find("uncommon") then return "Uncommon" end
     if s:find("rare") then return "Rare" end
     if s:find("event") then return "Event" end
-    return "Common"
+    if s:find("common") then return "Common" end
+    return nil
 end
 
-local FIELDS = {"Rarity","_Rarity","RarityName","Tier","_Tier","Grade","Rank","Type","Quality"}
-local function getRarity(a)
-    if type(a) ~= "table" then return "Common" end
+local FIELDS = {"Rarity","_Rarity","RarityName","Tier","_Tier","Grade","Rank","Type","Quality","rarity","tier","grade","rank"}
+local function cleanName(n)
+    n = tostring(n):lower()
+    n = n:gsub("%s*#%d+", "")
+    n = n:gsub("%s*%(.*%)", "")
+    n = n:gsub("%s*%[.*%]", "")
+    n = n:gsub("^%s+", ""):gsub("%s+$", "")
+    return n
+end
+
+local function matchRarityByName(name)
+    if not name then return nil end
+    local cleaned = cleanName(name)
+    if ANIMAL_RARITY_MAP[cleaned] then return ANIMAL_RARITY_MAP[cleaned] end
+    -- partial: animalName contained in cleaned
+    for animalName, rar in pairs(ANIMAL_RARITY_MAP) do
+        if cleaned == animalName or cleaned:find(animalName, 1, true) then
+            return rar
+        end
+    end
+    return nil
+end
+
+local function getAnimalRarity(animal)
+    if type(animal) ~= "table" and typeof(animal) ~= "Instance" then return "Common" end
+    -- 1. try fields
     for _, f in ipairs(FIELDS) do
-        local v = a[f]
-        if v ~= nil and v ~= "" then
-            if type(v) == "table" then
-                if v.Name then return norm(v.Name) end
-                if v.Value then return norm(v.Value) end
-            else
-                return norm(v)
+        local ok, v = pcall(function() return animal[f] end)
+        if ok and v ~= nil and v ~= "" then
+            if type(v) == "table" then v = v.Name or v.Value end
+            local n = norm(v)
+            if n then return n end
+        end
+    end
+    -- 2. try attributes (Instance case)
+    if typeof(animal) == "Instance" then
+        for _, f in ipairs(FIELDS) do
+            local v = animal:GetAttribute(f)
+            if v then
+                local n = norm(v)
+                if n then return n end
             end
         end
     end
+    -- 3. fallback: match by name
+    local name = animal.Name or (type(animal) == "table" and animal._Name)
+    local byName = matchRarityByName(name)
+    if byName then return byName end
     return "Common"
 end
 
+-- ============================================================
+-- ZONE FILTER HELPERS
+-- ============================================================
+local function isZoneSelected(az)
+    if az == nil then return true end -- unknown zone from watch, allow (list already filtered)
+    if type(az) == "number" then return selectedZones[az] == true end
+    local idx = ZONE_NAME_TO_INDEX[tostring(az):lower()]
+    if idx then return selectedZones[idx] == true end
+    return false
+end
+
+local function anyRarity() 
+    for _, v in pairs(SNIPE.rarities) do if v then return true end end 
+    return false 
+end
+local function shouldFire(rar)
+    if not anyRarity() then return true end
+    return SNIPE.rarities[rar] == true
+end
+
+-- ============================================================
+-- FIRE
+-- ============================================================
 local function fireAnimal(id)
     local R = getRemotes()
     if not R or not id then return end
     local last = SNIPE.shotHistory[id]
     if last and (SNIPE.frame - last) < 3 then return end
     SNIPE.shotHistory[id] = SNIPE.frame
+    SNIPE.fired = SNIPE.fired + 1
     pcall(function() R.shoot:FireServer(id); R.shoot:FireServer(id) end)
     task.defer(function() pcall(function() R.shoot:FireServer(id) end) end)
 end
 
+-- ============================================================
+-- WATCH EVENT
+-- ============================================================
 local watchConnected = false
 local function connectWatch()
     if watchConnected then return end
@@ -3756,13 +3833,14 @@ local function connectWatch()
     if not R then return end
     watchConnected = true
     R.watch.OnClientEvent:Connect(function(...)
-        for _, arg in ipairs({...}) do
+        for i = 1, select('#', ...) do
+            local arg = select(i, ...)
             if type(arg) == "table" then
                 for _, animal in pairs(arg) do
                     if type(animal) == "table" and animal.Id then
                         local az = animal.Zone or animal._Zone
-                        if not az or selectedZones[az] then
-                            local rar = SNIPE.rarityCache[animal.Id] or getRarity(animal)
+                        if isZoneSelected(az) then
+                            local rar = SNIPE.rarityCache[animal.Id] or getAnimalRarity(animal)
                             SNIPE.rarityCache[animal.Id] = rar
                             if shouldFire(rar) then fireAnimal(animal.Id) end
                         end
@@ -3773,36 +3851,59 @@ local function connectWatch()
     end)
 end
 
+-- ============================================================
+-- SNIPE LOOP
+-- ============================================================
 local function getZonesArr()
     local arr = {}
     for i = 1, 18 do if selectedZones[i] then arr[#arr+1] = i end end
     return arr
 end
 
+local function tryListCall(R, z)
+    -- try number first
+    local ok, res = pcall(function() return R.list:InvokeServer(z) end)
+    if ok and type(res) == "table" and #res > 0 then return res end
+    if ok and type(res) == "table" then return res end -- empty but valid
+    -- try string name
+    local name = ZONE_DATA[z] and ZONE_DATA[z].name
+    if name then
+        ok, res = pcall(function() return R.list:InvokeServer(name) end)
+        if ok and type(res) == "table" then return res end
+    end
+    return nil
+end
+
 local function startSnipe()
-    if #getZonesArr() == 0 then return false, "Pilih zona dulu!" end
+    local zArr = getZonesArr()
+    if #zArr == 0 then return false, "Pilih zona dulu!" end
     if not getRemotes() then return false, "Remote tidak ada!" end
     connectWatch()
     SNIPE.active = true
-    for w = 1, 12 do
+    SNIPE.fired = 0
+    SNIPE.rarityCache = {}
+    SNIPE.shotHistory = {}
+
+    for w = 1, 6 do
         task.spawn(function()
-            while alive and SNIPE.active do
+            task.wait((w - 1) * 0.03) -- stagger
+            while SNIPE.active and (alive == nil or alive) do
                 local R = getRemotes()
                 local arr = getZonesArr()
-                if R and #arr > 0 then
-                    local z = arr[math.random(#arr)]
-                    local ok, res = pcall(function() return R.list:InvokeServer(z) end)
-                    if ok and type(res) == "table" then
-                        for _, a in ipairs(res) do
-                            if a and a.Id and a.Name then
-                                local rar = SNIPE.rarityCache[a.Id] or getRarity(a)
-                                SNIPE.rarityCache[a.Id] = rar
-                                if shouldFire(rar) then fireAnimal(a.Id) end
-                            end
+                if not R or #arr == 0 then task.wait(0.5); continue end
+                local z = arr[math.random(#arr)]
+                local res = tryListCall(R, z)
+                if res then
+                    for _, a in ipairs(res) do
+                        if a and (a.Id or (typeof(a) == "Instance" and a:GetAttribute("Id"))) then
+                            local id = a.Id or a:GetAttribute("Id")
+                            local rar = SNIPE.rarityCache[id] or getAnimalRarity(a)
+                            SNIPE.rarityCache[id] = rar
+                            if shouldFire(rar) then fireAnimal(id) end
                         end
                     end
                 end
-                task.wait(0.05)
+                task.wait(0.08 + math.random() * 0.05)
             end
         end)
     end
@@ -3816,7 +3917,7 @@ local function stopSnipe()
 end
 
 -- ============================================================
--- POPUP UI (ZONA & RARITY FILTERED BY ZONE)
+-- POPUP UI
 -- ============================================================
 local activePopup = nil
 
@@ -3832,8 +3933,8 @@ local function createPopup(titleText, isZona)
     activePopup = modalBg
 
     local modal = Instance.new("Frame")
-    modal.Size = UDim2.new(0, 320, 0, 380)
-    modal.Position = UDim2.new(0.5, -160, 0.5, -190)
+    modal.Size = UDim2.new(0, 340, 0, 400)
+    modal.Position = UDim2.new(0.5, -170, 0.5, -200)
     modal.BackgroundColor3 = Colors.Panel
     modal.ZIndex = 1000
     modal.Parent = modalBg
@@ -3842,8 +3943,8 @@ local function createPopup(titleText, isZona)
     mStroke.Color = DefaultBorder
 
     local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -40, 0, 24)
-    title.Position = UDim2.new(0, 8, 0, 6)
+    title.Size = UDim2.new(1, -40, 0, 20)
+    title.Position = UDim2.new(0, 10, 0, 6)
     title.BackgroundTransparency = 1
     title.Text = titleText
     title.TextColor3 = Colors.Text
@@ -3852,28 +3953,6 @@ local function createPopup(titleText, isZona)
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.ZIndex = 1001
     title.Parent = modal
-
-    -- Info zone yang dipilih (khusus rarity)
-    if not isZona then
-        local zoneNames = {}
-        for i = 1, 18 do
-            if selectedZones[i] and ZONE_DATA[i] then
-                table.insert(zoneNames, ZONE_DATA[i].name)
-            end
-        end
-        local infoLbl = Instance.new("TextLabel")
-        infoLbl.Size = UDim2.new(1, -40, 0, 14)
-        infoLbl.Position = UDim2.new(0, 8, 0, 26)
-        infoLbl.BackgroundTransparency = 1
-        infoLbl.Text = #zoneNames > 0 and ("Zone: " .. table.concat(zoneNames, ", ")) or "⚠ Belum pilih zone - semua rarity ditampilkan"
-        infoLbl.TextColor3 = #zoneNames > 0 and Color3.fromRGB(100, 220, 150) or Colors.Red
-        infoLbl.Font = Enum.Font.Gotham
-        infoLbl.TextSize = 9
-        infoLbl.TextXAlignment = Enum.TextXAlignment.Left
-        infoLbl.TextTruncate = Enum.TextTruncate.AtEnd
-        infoLbl.ZIndex = 1001
-        infoLbl.Parent = modal
-    end
 
     local closeBtn = Instance.new("TextButton")
     closeBtn.Size = UDim2.new(0, 24, 0, 24)
@@ -3887,24 +3966,40 @@ local function createPopup(titleText, isZona)
     closeBtn.Parent = modal
     closeBtn.MouseButton1Click:Connect(function() modalBg:Destroy() activePopup = nil end)
 
+    local infoLbl
+    if not isZona then
+        infoLbl = Instance.new("TextLabel")
+        infoLbl.Size = UDim2.new(1, -20, 0, 14)
+        infoLbl.Position = UDim2.new(0, 10, 0, 26)
+        infoLbl.BackgroundTransparency = 1
+        infoLbl.TextColor3 = Colors.SubText
+        infoLbl.Font = Enum.Font.Gotham
+        infoLbl.TextSize = 9
+        infoLbl.TextXAlignment = Enum.TextXAlignment.Left
+        infoLbl.TextTruncate = Enum.TextTruncate.AtEnd
+        infoLbl.ZIndex = 1001
+        infoLbl.Parent = modal
+    end
+
     local scr = Instance.new("ScrollingFrame")
-    scr.Size = UDim2.new(1, -16, 1, -48)
+    scr.Size = UDim2.new(1, -16, 1, -50)
     scr.Position = UDim2.new(0, 8, 0, 44)
     scr.BackgroundTransparency = 1
     scr.BorderSizePixel = 0
     scr.ScrollBarThickness = 3
     scr.CanvasSize = UDim2.new(0, 0, 0, 0)
     scr.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scr.ScrollBarImageColor3 = DefaultBorder
     scr.ZIndex = 1001
     scr.Parent = modal
 
     if isZona then
-        -- ===== ZONE POPUP =====
+        -- ========== ZONE POPUP ==========
         local grid = Instance.new("UIGridLayout", scr)
-        grid.CellSize = UDim2.new(0, 145, 0, 32)
+        grid.CellSize = UDim2.new(0, 155, 0, 30)
         grid.CellPadding = UDim2.new(0, 4, 0, 4)
         grid.SortOrder = Enum.SortOrder.LayoutOrder
-        
+
         for i = 1, 18 do
             local b = Instance.new("TextButton")
             b.BackgroundColor3 = selectedZones[i] and Colors.SlotHover or Colors.Slot
@@ -3917,27 +4012,26 @@ local function createPopup(titleText, isZona)
             b.ZIndex = 1001
             b.Parent = scr
             Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-            
             b.MouseButton1Click:Connect(function()
                 selectedZones[i] = (not selectedZones[i]) or nil
                 if selectedZones[i] then
-                    b.Text = "✓ " .. (ZONE_DATA[i] and ZONE_DATA[i].name or ("Zona " .. i))
+                    b.Text = "✓ " .. ZONE_DATA[i].name
                     b.BackgroundColor3 = Colors.SlotHover
                     b.TextColor3 = ThemeColors[ActiveTheme].border
                 else
-                    b.Text = ZONE_DATA[i] and ZONE_DATA[i].name or ("Zona " .. i)
+                    b.Text = ZONE_DATA[i].name
                     b.BackgroundColor3 = Colors.Slot
                     b.TextColor3 = Colors.Text
                 end
+                if refreshZoneSubtitle then refreshZoneSubtitle() end
             end)
         end
     else
-        -- ===== RARITY POPUP (FILTERED BY SELECTED ZONES) =====
+        -- ========== RARITY POPUP (FILTERED BY ZONE) ==========
         local lay = Instance.new("UIListLayout", scr)
         lay.Padding = UDim.new(0, 4)
         lay.SortOrder = Enum.SortOrder.LayoutOrder
 
-        -- Kumpulkan rarity yang tersedia dari zone terpilih
         local availableRarities = {}
         local hasAnyZone = false
         for i = 1, 18 do
@@ -3948,40 +4042,37 @@ local function createPopup(titleText, isZona)
                 end
             end
         end
-
-        -- Kalau tidak ada zone dipilih, tampilkan semua rarity
         if not hasAnyZone then
-            for _, rar in ipairs(RARITY_LIST) do
-                availableRarities[rar] = true
-            end
+            for _, rar in ipairs(RARITY_LIST) do availableRarities[rar] = true end
         else
-            -- Hapus rarity yang sudah dipilih tapi tidak ada di zone terpilih
             for rar, sel in pairs(SNIPE.rarities) do
-                if sel and not availableRarities[rar] then
-                    SNIPE.rarities[rar] = nil
-                end
+                if sel and not availableRarities[rar] then SNIPE.rarities[rar] = nil end
             end
+        end
+
+        -- info header
+        if infoLbl then
+            local names = {}
+            for i = 1, 18 do if selectedZones[i] and ZONE_DATA[i] then table.insert(names, ZONE_DATA[i].name) end end
+            infoLbl.Text = #names > 0 and ("Zone: " .. table.concat(names, ", ")) or "⚠ Pilih zone dulu — semua rarity ditampilkan"
+            infoLbl.TextColor3 = #names > 0 and Color3.fromRGB(100, 220, 150) or Colors.Red
         end
 
         for idx, rar in ipairs(RARITY_LIST) do
             if availableRarities[rar] then
-                -- Ambil daftar hewan untuk rarity ini dari zone terpilih
                 local animals = {}
                 local seen = {}
                 for i = 1, 18 do
                     if selectedZones[i] and ZONE_DATA[i] and ZONE_DATA[i].rarities[rar] then
                         for _, a in ipairs(ZONE_DATA[i].rarities[rar]) do
-                            if not seen[a] then
-                                seen[a] = true
-                                table.insert(animals, a)
-                            end
+                            if not seen[a] then seen[a] = true; table.insert(animals, a) end
                         end
                     end
                 end
                 local animalText = #animals > 0 and table.concat(animals, ", ") or "-"
 
                 local b = Instance.new("TextButton")
-                b.Size = UDim2.new(1, -6, 0, 46)
+                b.Size = UDim2.new(1, -6, 0, 44)
                 b.BackgroundColor3 = SNIPE.rarities[rar] and Colors.SlotHover or Colors.Slot
                 b.Text = ""
                 b.AutoButtonColor = false
@@ -3991,8 +4082,8 @@ local function createPopup(titleText, isZona)
                 Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
 
                 local rarLbl = Instance.new("TextLabel")
-                rarLbl.Size = UDim2.new(1, -20, 0, 20)
-                rarLbl.Position = UDim2.new(0, 10, 0, 3)
+                rarLbl.Size = UDim2.new(1, -20, 0, 16)
+                rarLbl.Position = UDim2.new(0, 10, 0, 4)
                 rarLbl.BackgroundTransparency = 1
                 rarLbl.Text = (SNIPE.rarities[rar] and "✓ " or "") .. rar
                 rarLbl.TextColor3 = SNIPE.rarities[rar] and (RARITY_COLORS[rar] or Colors.Text) or Colors.Text
@@ -4003,8 +4094,8 @@ local function createPopup(titleText, isZona)
                 rarLbl.Parent = b
 
                 local animalLbl = Instance.new("TextLabel")
-                animalLbl.Size = UDim2.new(1, -20, 0, 16)
-                animalLbl.Position = UDim2.new(0, 10, 0, 24)
+                animalLbl.Size = UDim2.new(1, -20, 0, 14)
+                animalLbl.Position = UDim2.new(0, 10, 0, 22)
                 animalLbl.BackgroundTransparency = 1
                 animalLbl.Text = animalText
                 animalLbl.TextColor3 = Colors.SubText
@@ -4026,6 +4117,7 @@ local function createPopup(titleText, isZona)
                         b.BackgroundColor3 = Colors.Slot
                         rarLbl.TextColor3 = Colors.Text
                     end
+                    if refreshRaritySubtitle then refreshRaritySubtitle() end
                 end)
             end
         end
@@ -4033,8 +4125,10 @@ local function createPopup(titleText, isZona)
 end
 
 -- ============================================================
--- UI PANEL FARM (PERSIS SCREENSHOT)
+-- PANEL
 -- ============================================================
+local refreshZoneSubtitle, refreshRaritySubtitle
+
 local function loadSniperPanel()
     clearContent()
 
@@ -4063,7 +4157,6 @@ local function loadSniperPanel()
         local stroke = Instance.new("UIStroke", card)
         stroke.Color = DefaultBorder
         stroke.Thickness = 1
-        
         local t = Instance.new("TextLabel")
         t.Size = UDim2.new(1, -110, 0, 16)
         t.Position = UDim2.new(0, 12, 0, 8)
@@ -4074,7 +4167,6 @@ local function loadSniperPanel()
         t.TextSize = 12
         t.TextXAlignment = Enum.TextXAlignment.Left
         t.Parent = card
-        
         local s = Instance.new("TextLabel")
         s.Size = UDim2.new(1, -110, 0, 14)
         s.Position = UDim2.new(0, 12, 0, 26)
@@ -4084,8 +4176,8 @@ local function loadSniperPanel()
         s.Font = Enum.Font.Gotham
         s.TextSize = 9
         s.TextXAlignment = Enum.TextXAlignment.Left
+        s.TextTruncate = Enum.TextTruncate.AtEnd
         s.Parent = card
-
         if btnText then
             local btn = Instance.new("TextButton")
             btn.Size = UDim2.new(0, 90, 0, 28)
@@ -4106,19 +4198,33 @@ local function loadSniperPanel()
         return card, s, nil
     end
 
-    -- 1. FARM
+    -- FARM
     makeHeader("FARM", 1)
-    makeCard("Select Zone", "Pilih satu atau beberapa zona", "Pilih Zona", 2, function()
+    local zoneCard, zoneSub = makeCard("Select Zone", "Pilih satu atau beberapa zona", "Pilih Zona", 2, function()
         createPopup("Select Zone", true)
     end)
+    refreshZoneSubtitle = function()
+        local names = {}
+        for i = 1, 18 do if selectedZones[i] and ZONE_DATA[i] then table.insert(names, ZONE_DATA[i].name) end end
+        zoneSub.Text = #names > 0 and (table.concat(names, ", ")) or "Pilih satu atau beberapa zona"
+        zoneSub.TextColor3 = #names > 0 and Color3.fromRGB(100, 220, 150) or Colors.SubText
+    end
+    refreshZoneSubtitle()
 
-    -- 2. RARITY
+    -- RARITY
     makeHeader("RARITY", 3)
-    makeCard("Select Rarty", "Pilih rarity (otomatis sesuai zone)", "Pilih", 4, function()
+    local rarCard, rarSub = makeCard("Select Rarty", "Pilih rarity (otomatis sesuai zone)", "Pilih", 4, function()
         createPopup("Select Rarty", false)
     end)
+    refreshRaritySubtitle = function()
+        local list = {}
+        for _, rar in ipairs(RARITY_LIST) do if SNIPE.rarities[rar] then table.insert(list, rar) end end
+        rarSub.Text = #list > 0 and table.concat(list, ", ") or "Pilih rarity (otomatis sesuai zone)"
+        rarSub.TextColor3 = #list > 0 and Color3.fromRGB(100, 220, 150) or Colors.SubText
+    end
+    refreshRaritySubtitle()
 
-    -- 3. AUTO SNIPE
+    -- AUTO SNIPE
     makeHeader("AUTO SNIPE", 5)
     local snipeCard = Instance.new("Frame")
     snipeCard.Size = UDim2.new(1, 0, 0, 54)
@@ -4172,6 +4278,17 @@ local function loadSniperPanel()
     knob.Parent = toggle
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
+    -- Live status updater
+    task.spawn(function()
+        while snipeCard.Parent do
+            if SNIPE.active then
+                scSub.Text = string.format("AKTIF · %d fired · %d cache", SNIPE.fired, (function() local c=0 for _ in pairs(SNIPE.rarityCache) do c=c+1 end return c end)())
+                scSub.TextColor3 = Color3.fromRGB(100, 255, 150)
+            end
+            task.wait(0.5)
+        end
+    end)
+
     toggle.MouseButton1Click:Connect(function()
         if not SNIPE.active then
             local ok, err = startSnipe()
@@ -4185,17 +4302,20 @@ local function loadSniperPanel()
             end
             scSub.Text = "AKTIF"
             scSub.TextColor3 = Color3.fromRGB(100, 255, 150)
-            TweenService:Create(toggle, TweenInfo.new(0.2), { BackgroundColor3 = ThemeColors[ActiveTheme].border }):Play()
-            TweenService:Create(knob, TweenInfo.new(0.2), { Position = UDim2.new(1, -19, 0.5, -8) }):Play()
+            pcall(function()
+                TweenService:Create(toggle, TweenInfo.new(0.2), { BackgroundColor3 = ThemeColors[ActiveTheme].border }):Play()
+                TweenService:Create(knob, TweenInfo.new(0.2), { Position = UDim2.new(1, -19, 0.5, -8) }):Play()
+            end)
         else
             stopSnipe()
             scSub.Text = "Hook Auto Snipe terpisah"
             scSub.TextColor3 = Colors.SubText
-            TweenService:Create(toggle, TweenInfo.new(0.2), { BackgroundColor3 = Colors.Panel }):Play()
-            TweenService:Create(knob, TweenInfo.new(0.2), { Position = UDim2.new(0, 3, 0.5, -8) }):Play()
+            pcall(function()
+                TweenService:Create(toggle, TweenInfo.new(0.2), { BackgroundColor3 = Colors.Panel }):Play()
+                TweenService:Create(knob, TweenInfo.new(0.2), { Position = UDim2.new(0, 3, 0.5, -8) }):Play()
+            end)
         end
     end)
 end
 
--- Hapus pemanggilan tombol lama, lalu daftarkan yang baru
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
