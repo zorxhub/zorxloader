@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (TURBO - ANTI "IT GOT AWAY")
+-- AUTO SNIPE CORE (OPTIMAL TURBO - ANTI JAM)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
@@ -3546,7 +3546,6 @@ local SNIPE = {
     shotHistory = {}, batchQueue = {}, batchSet = {}, frame = 0
 }
 
--- Frame Counter (Lebih Akurat dari detik)
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
 -- DAFTAR NAMA ZONA
@@ -3573,7 +3572,7 @@ end
 local function queueFire(id)
     if not id or SNIPE.batchSet[id] then return end
     local lastFrame = SNIPE.shotHistory[id]
-    -- Cuma skip 3 frame (sekitar 0.05 detik), biar gak spam banget tapi tetep ngebut
+    -- Skip 3 frame (~0.05 detik)
     if lastFrame and (SNIPE.frame - lastFrame) < 3 then return end 
     
     SNIPE.batchSet[id] = true
@@ -3590,7 +3589,7 @@ local function flushBatch()
         SNIPE.batchSet[id] = nil
         SNIPE.shotHistory[id] = nf
         
-        -- Tembak 3x Instan tanpa jeda!
+        -- Triple Tap
         R.shoot:FireServer(id)
         R.shoot:FireServer(id)
         task.defer(function() R.shoot:FireServer(id) end)
@@ -3598,7 +3597,6 @@ local function flushBatch()
     table.clear(SNIPE.batchQueue)
 end
 
--- Proses tembakan di setiap Render dan Heartbeat
 RunService.RenderStepped:Connect(function()
     if SNIPE.active then flushBatch() end
 end)
@@ -3661,11 +3659,8 @@ local function subscribeWatch()
     if not R then return end
     local arrZones = getZonesArr()
     if #arrZones == 0 then return end
-    
     local args = { arrZones }
-    pcall(function() 
-        R.watch:FireServer(unpack(args)) 
-    end)
+    pcall(function() R.watch:FireServer(unpack(args)) end)
 end
 
 local function startSnipe()
@@ -3678,15 +3673,15 @@ local function startSnipe()
     table.clear(SNIPE.batchQueue)
     table.clear(SNIPE.batchSet)
     
-    -- 1. AUTO REFRESH WATCH (Kunci utama anti "It got away")
+    -- 1. AUTO REFRESH WATCH (Jeda 0.5s biar aman)
     task.spawn(function()
         while alive and SNIPE.active do
             subscribeWatch()
-            task.wait(0.2) -- Refresh tiap 0.2 detik
+            task.wait(0.5)
         end
     end)
     
-    -- 2. WORKER SCAN (12 Worker, jeda 0.01)
+    -- 2. WORKER SCAN (8 Worker, jeda 0.1s)
     local workerCursor = 1
     local function getNextZone()
         local arr = getZonesArr()
@@ -3696,7 +3691,7 @@ local function startSnipe()
         return z
     end
 
-    for w = 1, 12 do
+    for w = 1, 8 do
         task.spawn(function()
             while alive and SNIPE.active do
                 local R = getRemotes()
@@ -3709,8 +3704,11 @@ local function startSnipe()
                                 queueFire(a.Id)
                             end
                         end
+                        task.wait(0.1) -- Jeda normal (100ms)
+                    else
+                        -- Kalau server nolak/kena limit, istirahat 0.5 detik
+                        task.wait(0.5) 
                     end
-                    task.wait(0.01) -- Cepat banget
                 else
                     task.wait(0.1)
                 end
