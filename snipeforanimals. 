@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (v17 - ANTI STUN & ANTI BOT)
+-- AUTO SNIPE FINAL v18 (INFINITY LOOP + ANTI-BAN)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3625,16 +3625,47 @@ local function anyRarity()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (TANPA TP + JEDA ANTI-STUN)
+-- LOGIKA PENEMBAKAN (INFINITY LOOP)
 -- ============================================================
-local function fireAnimal(id, name)
-    local R = getRemotes()
-    if not R or not id then return end
+local firingQueue = {}
+local isFiring = false
 
+local function processFiringQueue()
+    if isFiring then return end
+    isFiring = true
+    
+    task.spawn(function()
+        while #firingQueue > 0 and SNIPE.active do
+            local target = table.remove(firingQueue, 1)
+            if target and target.id then
+                local R = getRemotes()
+                if R then
+                    -- Eksekusi Tembak
+                    local char = LocalPlayer.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    local myPos = hrp and hrp.Position or Vector3.new(0,0,0)
+                    
+                    if R.fx then pcall(function() R.fx:FireServer(myPos) end) end
+                    pcall(function() R.shoot:FireServer(target.id, true) end)
+                    
+                    print("[SNIPE] 🔫 Nembak Beruntun:", target.name, "| ID:", target.id)
+                    
+                    -- JEDA ANTI-BAN (Wajib 1 detik biar server gak nge-kick)
+                    task.wait(1)
+                end
+            end
+        end
+        isFiring = false
+    end)
+end
+
+local function queueAnimal(id, name)
     local rar, zoneId = getAnimalInfo({Name = name})
     
+    -- Filter Rarity
     if anyRarity() and not SNIPE.rarities[rar] then return end
 
+    -- Filter Zona
     local hasZone = false
     for _ in pairs(SNIPE.zones) do hasZone = true; break end
     if hasZone then
@@ -3644,21 +3675,9 @@ local function fireAnimal(id, name)
         end
     end
 
-    -- Cegah spam (Cooldown 3 frame / ~0.05s)
-    local last = SNIPE.shotHistory[id]
-    if last and (SNIPE.frame - last) < 3 then return end
-    SNIPE.shotHistory[id] = SNIPE.frame
-
-    -- Ambil posisi player (ShotFx)
-    local char = LocalPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    local myPos = hrp and hrp.Position or Vector3.new(0,0,0)
-
-    -- Eksekusi Tembak (TANPA TP)
-    if R.fx then pcall(function() R.fx:FireServer(myPos) end) end
-    pcall(function() R.shoot:FireServer(id, true) end)
-    
-    print("[SNIPE] 🔫 Nembak:", name, "| ID:", id)
+    -- Masukin ke antrian (Biar gak tabrakan)
+    table.insert(firingQueue, { id = id, name = name })
+    processFiringQueue()
 end
 
 -- ============================================================
@@ -3675,11 +3694,11 @@ local function connectSpawn()
         for _, arg in ipairs(args) do
             if type(arg) == "table" then
                 if arg.Id and (arg.Name or arg.name) then
-                    fireAnimal(arg.Id, arg.Name or arg.name)
+                    queueAnimal(arg.Id, arg.Name or arg.name)
                 else
                     for _, animal in pairs(arg) do
                         if type(animal) == "table" and animal.Id and (animal.Name or animal.name) then
-                            fireAnimal(animal.Id, animal.Name or animal.name)
+                            queueAnimal(animal.Id, animal.Name or animal.name)
                         end
                     end
                 end
@@ -3694,13 +3713,13 @@ end
 local function startSnipe()
     local R = getRemotes()
     if not R then return false, "Remote tidak ada!" end
-    SNIPE.active = true
     
+    SNIPE.active = true
+    firingQueue = {}
     connectSpawn()
 
     if SNIPE.watchLoop then task.cancel(SNIPE.watchLoop) end
     SNIPE.watchLoop = task.spawn(function()
-        local tick = 0
         while SNIPE.active do
             local zonesArr = {}
             for i = 1, 18 do 
@@ -3714,15 +3733,8 @@ local function startSnipe()
 
             pcall(function() R.watch:FireServer(zonesArr) end)
             
-            tick = tick + 1
-            -- Tiap 3 detik, reset history dan kasih jeda panjang (anti-stun)
-            if tick >= 3 then
-                tick = 0
-                SNIPE.shotHistory = {}
-                task.wait(1.5) 
-            else
-                task.wait(1)
-            end
+            -- Kirim CCTV (HerdWatch) tiap 1 detik (biar data terus ngucur)
+            task.wait(1)
         end
     end)
     
@@ -3731,13 +3743,13 @@ end
 
 local function stopSnipe()
     SNIPE.active = false
-    SNIPE.shotHistory = {}
+    firingQueue = {}
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
 end
 
 -- ============================================================
--- PANEL UI (ASLI DARI KAMU, TIDAK DIUBAH)
+-- PANEL UI (ASLI, TIDAK DIUBAH)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -4120,7 +4132,7 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = "Otomatis Snipe"
+    descLabel.Text = "Otomatis Snipe (Infinity)"
     descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
@@ -4162,7 +4174,7 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err
                 descLabel.TextColor3 = Colors.Red
                 task.wait(2)
-                descLabel.Text = "Otomatis Snipe"
+                descLabel.Text = "Otomatis Snipe (Infinity)"
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
@@ -4178,3 +4190,4 @@ end
 
 -- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
+print("[SNIPE] ✅ Infinity Loop Mode Active!")
