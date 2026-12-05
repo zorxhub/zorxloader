@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE FINAL v19 (INFINITE SCAN + AUTO-RECOVERY)
+-- AUTO SNIPE v20 (ULTRA FAST SCAN + AUTO RESET RECOVERY)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3546,7 +3546,9 @@ local LocalPlayer = game.Players.LocalPlayer
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {}, zones = {},
-    firingQueue = {}, isFiring = false, frame = 0, watchLoop = nil, spawnConn = nil
+    firingQueue = {}, isFiring = false, frame = 0, 
+    scanThread = nil, reconnectThread = nil, spawnConn = nil,
+    lastSpawnTime = tick() -- Untuk deteksi kalau server diem
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
@@ -3625,7 +3627,7 @@ local function anyRarity()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (INFINITY LOOP + AUTO RECOVERY)
+-- LOGIKA PENEMBAKAN (FAST QUEUE)
 -- ============================================================
 local function processFiringQueue()
     if SNIPE.isFiring then return end
@@ -3646,8 +3648,8 @@ local function processFiringQueue()
                     
                     print("[SNIPE] 🔫 Nembak:", target.name, "| ID:", target.id)
                     
-                    -- Jeda 1 detik biar anti-cheat gak nge-ban
-                    task.wait(1)
+                    -- Jeda tembak aman (anti-cheat)
+                    task.wait(0.8) 
                 end
             end
         end
@@ -3657,7 +3659,6 @@ end
 
 local function queueAnimal(id, name)
     local rar, zoneId = getAnimalInfo({Name = name})
-    
     if anyRarity() and not SNIPE.rarities[rar] then return end
 
     local hasZone = false
@@ -3674,7 +3675,7 @@ local function queueAnimal(id, name)
 end
 
 -- ============================================================
--- CONNECT LISTENER HERDSPAWN
+-- CONNECT LISTENER HERDSPAWN (DENGAN TIMESTAMP)
 -- ============================================================
 local function connectSpawn()
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect() end
@@ -3683,6 +3684,8 @@ local function connectSpawn()
     
     SNIPE.spawnConn = R.spawn.OnClientEvent:Connect(function(...)
         if not SNIPE.active then return end
+        SNIPE.lastSpawnTime = tick() -- Tandai kalau server ngirim data
+        
         local args = {...}
         for _, arg in ipairs(args) do
             if type(arg) == "table" then
@@ -3701,7 +3704,7 @@ local function connectSpawn()
 end
 
 -- ============================================================
--- FUNGSI START & STOP
+-- FUNGSI START & STOP (DUAL-LOOP)
 -- ============================================================
 local function startSnipe()
     local R = getRemotes()
@@ -3709,10 +3712,12 @@ local function startSnipe()
     
     SNIPE.active = true
     SNIPE.firingQueue = {}
+    SNIPE.lastSpawnTime = tick()
     connectSpawn()
 
-    if SNIPE.watchLoop then task.cancel(SNIPE.watchLoop) end
-    SNIPE.watchLoop = task.spawn(function()
+    -- THREAD 1: ULTRA FAST SCAN (CCTV HerdWatch)
+    if SNIPE.scanThread then task.cancel(SNIPE.scanThread) end
+    SNIPE.scanThread = task.spawn(function()
         while SNIPE.active do
             local zonesArr = {}
             for i = 1, 18 do 
@@ -3724,13 +3729,28 @@ local function startSnipe()
                 for i = 1, 18 do table.insert(zonesArr, i) end
             end
 
-            -- FIX: Kirim HerdWatch tiap 0.5 detik biar scan-nya brutal!
             pcall(function() R.watch:FireServer(zonesArr) end)
             
-            -- Auto-recovery: koneksi HerdSpawn disambungin ulang tiap 2 detik
-            task.wait(0.5)
-            if SNIPE.active then
-                connectSpawn()
+            -- SCAN SUPER CEPAT (0.2 detik)
+            task.wait(0.2) 
+        end
+    end)
+
+    -- THREAD 2: AUTO RESET / RECOVERY KONEKSI (Kalau server diem)
+    if SNIPE.reconnectThread then task.cancel(SNIPE.reconnectThread) end
+    SNIPE.reconnectThread = task.spawn(function()
+        while SNIPE.active do
+            task.wait(1) -- Cek tiap 1 detik
+            
+            -- Kalau 1.5 detik gak ada data masuk dari server, RESET KONEKSI
+            if tick() - SNIPE.lastSpawnTime > 1.5 then
+                if SNIPE.spawnConn then
+                    SNIPE.spawnConn:Disconnect()
+                    SNIPE.spawnConn = nil
+                end
+                connectSpawn() -- Sambungin ulang
+                SNIPE.lastSpawnTime = tick() -- Reset timer
+                print("[SNIPE] 🔄 Nyandet, mereset koneksi...")
             end
         end
     end)
@@ -3742,7 +3762,8 @@ local function stopSnipe()
     SNIPE.active = false
     SNIPE.firingQueue = {}
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
-    if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
+    if SNIPE.scanThread then pcall(task.cancel, SNIPE.scanThread); SNIPE.scanThread = nil end
+    if SNIPE.reconnectThread then pcall(task.cancel, SNIPE.reconnectThread); SNIPE.reconnectThread = nil end
 end
 
 -- ============================================================
@@ -4129,7 +4150,7 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = "Otomatis Snipe (Infinity)"
+    descLabel.Text = "Otomatis Snipe (Recovery)"
     descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
@@ -4171,7 +4192,7 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err
                 descLabel.TextColor3 = Colors.Red
                 task.wait(2)
-                descLabel.Text = "Otomatis Snipe (Infinity)"
+                descLabel.Text = "Otomatis Snipe (Recovery)"
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
@@ -4187,4 +4208,4 @@ end
 
 -- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ Infinite Scan Mode Active!")
+print("[SNIPE] ✅ Ultra Fast & Auto Recovery Active!")
