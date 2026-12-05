@@ -3538,20 +3538,36 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE FINAL v18 (INFINITY LOOP + ANTI-BAN)
+-- AUTO SNIPE FINAL v19 (INFINITY LOOP + ANTI-BAN + ANTI-MACET)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local LocalPlayer = game.Players.LocalPlayer
 
-local SNIPE = {
-    active = false, remotes = nil, rarities = {}, zones = {},
-    shotHistory = {}, frame = 0, watchLoop = nil, spawnConn = nil
-}
-RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
+-- Pastikan selectedZones selalu ada (dipakai UI dan logika snipe)
+selectedZones = selectedZones or {}
 
+-- ===== PENGATURAN (boleh diubah) =====
+local SHOT_DELAY     = 1   -- jeda antar tembakan (detik), anti-ban
+local WATCH_INTERVAL = 1   -- interval kirim HerdWatch (detik), coba 2-4 kalau mau tes
+local STALE_AFTER    = 8   -- target di antrian lebih lama dari ini dibuang (detik)
+local RETRY_AFTER    = 5   -- ID yang sama boleh ditembak ulang setelah ini (detik)
+
+local SNIPE = {
+    active = false, remotes = nil, rarities = {},
+    watchLoop = nil, spawnConn = nil, connectedSpawn = nil, gen = 0
+}
+
+-- ============================================================
+-- REMOTES (dicek ulang tiap dipakai, kalau game ganti remote otomatis cari lagi)
+-- ============================================================
 local function getRemotes()
-    if SNIPE.remotes then return SNIPE.remotes end
+    local cur = SNIPE.remotes
+    if cur and cur.spawn.Parent and cur.shoot.Parent and cur.watch.Parent then
+        return cur
+    end
+    SNIPE.remotes = nil
+
     local rem = SR_Services:FindFirstChild("Remotes")
     if not rem then return nil end
     local hspawn = rem:FindFirstChild("HerdSpawn")
@@ -3587,35 +3603,57 @@ local ZONE_DATA = {
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
 
+-- Urutan prioritas: rarity makin tinggi ditembak duluan
+local RARITY_RANK = {}
+for i, r in ipairs(RARITY_LIST) do RARITY_RANK[r] = i end
+
 local function cleanName(n)
     if not n then return "" end
     n = tostring(n):lower()
     n = n:gsub("%s*#%d+",""):gsub("%s*%(.*%)",""):gsub("%s*%[.*%]","")
-    return n:gsub("[^a-z0-9]", "")
+    return (n:gsub("[^a-z0-9]", ""))
 end
 
 local ANIMAL_RARITY_MAP = {}
 local ANIMAL_ZONE_MAP = {}
 for zoneId, zone in pairs(ZONE_DATA) do
     for rar, list in pairs(zone.rarities) do
-        for _, name in ipairs(list) do 
-            ANIMAL_RARITY_MAP[cleanName(name)] = rar 
+        for _, name in ipairs(list) do
+            ANIMAL_RARITY_MAP[cleanName(name)] = rar
             ANIMAL_ZONE_MAP[cleanName(name)] = zoneId
         end
     end
 end
 
-local function getAnimalInfo(a)
-    local nameStr = a.Name or a.name or a.AnimalName or a.animalName or ""
-    local cName = cleanName(nameStr)
+local infoCache = {}
+local warnedUnknown = {}
+
+local function getAnimalInfo(name)
+    local cName = cleanName(name)
+    local cached = infoCache[cName]
+    if cached then return cached[1], cached[2] end
+
     local rar = ANIMAL_RARITY_MAP[cName]
     local zone = ANIMAL_ZONE_MAP[cName]
     if not rar then
-        for k, r in pairs(ANIMAL_RARITY_MAP) do
-            if cName:find(k, 1, true) then return r, ANIMAL_ZONE_MAP[k] end
+        -- cocokkan sebagian, ambil kunci terpanjang biar tidak salah match
+        local bestKey
+        for k in pairs(ANIMAL_RARITY_MAP) do
+            if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then
+                bestKey = k
+            end
         end
-        return "Common", nil
+        if bestKey then
+            rar, zone = ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey]
+        else
+            rar, zone = "Unknown", nil
+            if not warnedUnknown[cName] then
+                warnedUnknown[cName] = true
+                warn("[SNIPE] Nama hewan tidak dikenal:", tostring(name))
+            end
+        end
     end
+    infoCache[cName] = { rar, zone }
     return rar, zone
 end
 
@@ -3624,128 +3662,182 @@ local function anyRarity()
     return false
 end
 
+local function hasSelectedZones()
+    return next(selectedZones) ~= nil
+end
+
 -- ============================================================
--- LOGIKA PENEMBAKAN (INFINITY LOOP)
+-- LOGIKA PENEMBAKAN (INFINITY LOOP, ANTI-DUPLIKAT, ANTI-MACET)
 -- ============================================================
 local firingQueue = {}
+local inQueue = {}     -- id -> true selama masih di antrian
+local lastShot = {}    -- id -> waktu tembakan terakhir
 local isFiring = false
 
 local function processFiringQueue()
     if isFiring then return end
     isFiring = true
-    
+    local myGen = SNIPE.gen
+
     task.spawn(function()
-        while #firingQueue > 0 and SNIPE.active do
-            local target = table.remove(firingQueue, 1)
-            if target and target.id then
-                local R = getRemotes()
-                if R then
-                    -- Eksekusi Tembak
-                    local char = LocalPlayer.Character
-                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                    local myPos = hrp and hrp.Position or Vector3.new(0,0,0)
-                    
-                    if R.fx then pcall(function() R.fx:FireServer(myPos) end) end
-                    pcall(function() R.shoot:FireServer(target.id, true) end)
-                    
-                    print("[SNIPE] 🔫 Nembak Beruntun:", target.name, "| ID:", target.id)
-                    
-                    -- JEDA ANTI-BAN (Wajib 1 detik biar server gak nge-kick)
-                    task.wait(1)
+        local ok, err = pcall(function()
+            while SNIPE.active and SNIPE.gen == myGen and #firingQueue > 0 do
+                local target = table.remove(firingQueue, 1)
+                inQueue[target.id] = nil
+
+                -- buang target basi (hewan kemungkinan sudah hilang)
+                if os.clock() - target.t <= STALE_AFTER then
+                    local R = getRemotes()
+                    if R then
+                        local char = LocalPlayer.Character
+                        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                        local myPos = hrp and hrp.Position or Vector3.new(0,0,0)
+
+                        if R.fx then pcall(function() R.fx:FireServer(myPos) end) end
+                        pcall(function() R.shoot:FireServer(target.id, true) end)
+                        lastShot[target.id] = os.clock()
+
+                        print("[SNIPE] 🔫", target.name, "| ID:", target.id, "| sisa antrian:", #firingQueue)
+
+                        -- JEDA ANTI-BAN
+                        task.wait(SHOT_DELAY)
+                    end
                 end
             end
+        end)
+
+        if SNIPE.gen == myGen then isFiring = false end
+        if not ok then warn("[SNIPE] Error penembak:", err) end
+
+        -- kalau ada yang masuk antrian saat loop berhenti, lanjutkan
+        if SNIPE.active and SNIPE.gen == myGen and #firingQueue > 0 then
+            processFiringQueue()
         end
-        isFiring = false
     end)
 end
 
 local function queueAnimal(id, name)
-    local rar, zoneId = getAnimalInfo({Name = name})
-    
+    -- Anti-duplikat
+    if inQueue[id] then return end
+    local last = lastShot[id]
+    if last and os.clock() - last < RETRY_AFTER then return end
+
+    local rar, zoneId = getAnimalInfo(name)
+
     -- Filter Rarity
     if anyRarity() and not SNIPE.rarities[rar] then return end
 
     -- Filter Zona
-    local hasZone = false
-    for _ in pairs(SNIPE.zones) do hasZone = true; break end
-    if hasZone then
+    if hasSelectedZones() then
         local zoneName = zoneId and ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
-        if not (SNIPE.zones["Zona " .. tostring(zoneId)] or (zoneName and SNIPE.zones[zoneName])) then
+        if not (zoneId and (selectedZones["Zona " .. tostring(zoneId)] or (zoneName and selectedZones[zoneName]))) then
             return
         end
     end
 
-    -- Masukin ke antrian (Biar gak tabrakan)
-    table.insert(firingQueue, { id = id, name = name })
+    -- Masuk antrian, rarity tertinggi ditembak duluan
+    inQueue[id] = true
+    table.insert(firingQueue, { id = id, name = name, rank = RARITY_RANK[rar] or 0, t = os.clock() })
+    table.sort(firingQueue, function(a, b)
+        if a.rank ~= b.rank then return a.rank > b.rank end
+        return a.t < b.t
+    end)
     processFiringQueue()
 end
 
 -- ============================================================
--- CONNECT LISTENER HERDSPAWN
+-- LISTENER HERDSPAWN
 -- ============================================================
+local function extractAnimals(v, depth)
+    if type(v) ~= "table" or depth > 3 then return end
+    local id = v.Id or v.id or v.ID
+    local name = v.Name or v.name or v.AnimalName or v.animalName
+    if id ~= nil and type(name) == "string" then
+        queueAnimal(id, name)
+        return
+    end
+    for _, child in pairs(v) do
+        extractAnimals(child, depth + 1)
+    end
+end
+
 local function connectSpawn()
-    if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect() end
+    if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
     local R = getRemotes()
     if not R then return end
-    
+
+    SNIPE.connectedSpawn = R.spawn
     SNIPE.spawnConn = R.spawn.OnClientEvent:Connect(function(...)
         if not SNIPE.active then return end
-        local args = {...}
-        for _, arg in ipairs(args) do
-            if type(arg) == "table" then
-                if arg.Id and (arg.Name or arg.name) then
-                    queueAnimal(arg.Id, arg.Name or arg.name)
-                else
-                    for _, animal in pairs(arg) do
-                        if type(animal) == "table" and animal.Id and (animal.Name or animal.name) then
-                            queueAnimal(animal.Id, animal.Name or animal.name)
-                        end
-                    end
-                end
+        local ok, err = pcall(function()
+            for _, arg in ipairs({...}) do
+                extractAnimals(arg, 0)
             end
-        end
+        end)
+        if not ok then warn("[SNIPE] Error baca spawn:", err) end
     end)
 end
 
 -- ============================================================
 -- FUNGSI START & STOP
 -- ============================================================
-local function startSnipe()
-    local R = getRemotes()
-    if not R then return false, "Remote tidak ada!" end
-    
-    SNIPE.active = true
-    firingQueue = {}
-    connectSpawn()
-
-    if SNIPE.watchLoop then task.cancel(SNIPE.watchLoop) end
-    SNIPE.watchLoop = task.spawn(function()
-        while SNIPE.active do
-            local zonesArr = {}
-            for i = 1, 18 do 
-                if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then 
-                    table.insert(zonesArr, i)
-                end 
-            end
-            if #zonesArr == 0 then
-                for i = 1, 18 do table.insert(zonesArr, i) end
-            end
-
-            pcall(function() R.watch:FireServer(zonesArr) end)
-            
-            -- Kirim CCTV (HerdWatch) tiap 1 detik (biar data terus ngucur)
-            task.wait(1)
+local function buildZoneArray()
+    local zonesArr = {}
+    for i = 1, 18 do
+        if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then
+            table.insert(zonesArr, i)
         end
-    end)
-    
-    return true
+    end
+    if #zonesArr == 0 then
+        for i = 1, 18 do table.insert(zonesArr, i) end
+    end
+    return zonesArr
 end
 
 local function stopSnipe()
     SNIPE.active = false
+    SNIPE.gen += 1
+    isFiring = false
     firingQueue = {}
+    inQueue = {}
+    lastShot = {}
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
+    SNIPE.connectedSpawn = nil
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
+end
+
+local function startSnipe()
+    local R = getRemotes()
+    if not R then return false, "Remote tidak ada!" end
+
+    stopSnipe() -- bersihkan sisa sesi lama
+    SNIPE.active = true
+    local myGen = SNIPE.gen
+    connectSpawn()
+
+    SNIPE.watchLoop = task.spawn(function()
+        while SNIPE.active and SNIPE.gen == myGen do
+            local ok, err = pcall(function()
+                local RM = getRemotes()
+                if RM then
+                    -- kalau game ganti remote, sambungkan ulang listener
+                    if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
+                    RM.watch:FireServer(buildZoneArray())
+                end
+            end)
+            if not ok then warn("[SNIPE] Error watch:", err) end
+
+            -- bersihkan catatan tembakan lama biar tidak menumpuk
+            local now = os.clock()
+            for id, t in pairs(lastShot) do
+                if now - t > 60 then lastShot[id] = nil end
+            end
+
+            task.wait(WATCH_INTERVAL)
+        end
+    end)
+
+    return true
 end
 
 -- ============================================================
@@ -4190,4 +4282,4 @@ end
 
 -- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ Infinity Loop Mode Active!")
+print("[SNIPE] ✅ v19 Infinity Loop Mode Active!")
