@@ -3585,8 +3585,14 @@ local ZONE_DATA = {
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
 
+-- MAPPING ANGKA KE RARITY (JIKA GAME KIRIM ANGKA)
+local NUM2R = {
+    [0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",
+    [7]="Secret",[8]="Ancient",[9]="Divine",[10]="Ethereal",[11]="Eternal",[12]="Cosmic",[13]="Immortal",[14]="Mystery",[15]="Event"
+}
+
 -- ============================================================
--- HELPER: PEMBACA NAMA (ANTI GAGAL BACA)
+-- HELPER: PEMBACA NAMA & RARITY (ANTI GAGAL BACA)
 -- ============================================================
 local function cleanName(n)
     if not n then return "" end
@@ -3605,32 +3611,26 @@ for _, zone in pairs(ZONE_DATA) do
     end
 end
 
-local function isPetInZone(petName, zoneIdx)
-    if not petName or not ZONE_DATA[zoneIdx] then return false end
-    local cName = cleanName(petName)
-    if cName == "" then return false end
-    for rar, list in pairs(ZONE_DATA[zoneIdx].rarities) do
-        for _, name in ipairs(list) do
-            if cleanName(name) == cName then return true end
-        end
-    end
-    return false
-end
-
 local function getAnimalRarity(a)
     local fields = {"Rarity","_Rarity","RarityName","Tier","_Tier","Grade","Rank","Type","rarity","tier"}
     for _, f in ipairs(fields) do
         local v = a[f]
-        if v and v ~= "" then
+        if v ~= nil and v ~= "" then
             if type(v) == "table" then v = v.Name or v.Value end
-            if type(v) == "string" then
+            if type(v) == "number" then
+                if NUM2R[v] then return NUM2R[v] end
+            elseif type(v) == "string" then
                 local norm = cleanName(v)
                 for _, r in ipairs(RARITY_LIST) do
                     if norm == cleanName(r) or norm:find(cleanName(r)) then return r end
                 end
+                local n = tonumber(v)
+                if n and NUM2R[n] then return NUM2R[n] end
             end
         end
     end
+    
+    -- Fallback: Baca dari Nama Hewan
     local nameStr = a.Name or a.name or a.AnimalName or a.animalName or ""
     local cName = cleanName(nameStr)
     if ANIMAL_RARITY_MAP[cName] then return ANIMAL_RARITY_MAP[cName] end
@@ -3677,9 +3677,9 @@ end
 
 local function processAnimal(animal)
     if type(animal) ~= "table" then return end
-    local id = animal.Id or animal.id or animal.AnimalId or animal.animalId
+    local id = animal.Id or animal.id or animal.AnimalId or animal.animalId or animal.UUID or animal.uuid
     local name = animal.Name or animal.name or animal.AnimalName or animal.animalName
-    if not id or not name then return end
+    if not id then return end
     
     local az = animal.Zone or animal._Zone or animal.zone
     local azIdx = normalizeZone(az)
@@ -3688,13 +3688,8 @@ local function processAnimal(animal)
     if azIdx then
         isTarget = selectedZones["Zona " .. azIdx] or selectedZones[ZONE_DATA[azIdx].name]
     else
-        -- Fallback: Cek di semua zona yang dipilih
-        for i = 1, 18 do
-            if (selectedZones["Zona " .. i] or selectedZones[ZONE_DATA[i].name]) and isPetInZone(name, i) then
-                isTarget = true
-                break
-            end
-        end
+        -- Jika Zona tidak dikirim server, tembak jika rarity cocok
+        isTarget = true
     end
     
     if isTarget then
@@ -3715,9 +3710,16 @@ local function connectWatch()
         local args = {...}
         for _, arg in ipairs(args) do
             if type(arg) == "table" then
-                -- Deteksi apakah 1 hewan atau berupa list
+                -- Jika 1 hewan
                 if arg.Id or arg.id or arg.AnimalId or arg.animalId or arg.Name or arg.name then
                     processAnimal(arg)
+                -- Jika list di dalam list
+                elseif arg.Animals or arg.Pets or arg.Data then
+                    local list = arg.Animals or arg.Pets or arg.Data
+                    for _, animal in pairs(list) do
+                        if type(animal) == "table" then processAnimal(animal) end
+                    end
+                -- Jika array of hewan
                 else
                     for _, animal in pairs(arg) do
                         if type(animal) == "table" then processAnimal(animal) end
@@ -3738,7 +3740,7 @@ local function getZonesArr()
     return arr
 end
 
-local function processList(res, z)
+local function processList(res)
     if type(res) ~= "table" then return end
     if res.Animals then res = res.Animals end
     if res.Pets then res = res.Pets end
@@ -3746,15 +3748,14 @@ local function processList(res, z)
     
     for _, a in pairs(res) do
         if type(a) == "table" then
-            local id = a.Id or a.id or a.AnimalId or a.animalId
+            local id = a.Id or a.id or a.AnimalId or a.animalId or a.UUID or a.uuid
             local name = a.Name or a.name or a.AnimalName or a.animalName
             
-            if id and name then
-                if isPetInZone(name, z) then
-                    local rar = getAnimalRarity(a)
-                    if shouldFire(rar) then
-                        fireAnimal(id)
-                    end
+            if id then
+                -- LANGSUNG TEMBAK BERDASARKAN RARITY (KARENA LIST SUDAH DIFILTER OLEH SERVER)
+                local rar = getAnimalRarity(a)
+                if shouldFire(rar) then
+                    fireAnimal(id)
                 end
             end
         end
@@ -3783,7 +3784,7 @@ local function startSnipe()
                     end
                     
                     if ok and type(res) == "table" then
-                        processList(res, z)
+                        processList(res)
                     end
                 end
                 task.wait(0.05)
