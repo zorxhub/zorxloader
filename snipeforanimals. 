@@ -3537,16 +3537,26 @@ end)
 
 print("ZORX Hub - FULL FIX Loaded!")
 
+
 -- ============================================================
--- AUTO SNIPE CORE (MESIN PENEMBAK v6 - SELF CONTAINED FIX)
+-- AUTO SNIPE CORE — TEMPEL DI PALING BAWAH
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 
--- ⚠️ DECLARE selectedZones GLOBAL (dipakai juga oleh UI loader)
-_G.SNIPE_SELECTED_ZONES = _G.SNIPE_SELECTED_ZONES or {}
-local selectedZones = _G.SNIPE_SELECTED_ZONES
+-- Helper label section (karena createUiOnlySectionLabel tidak ada di script utama)
+local function createUiOnlySectionLabel(name, order)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 0, 16)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = string.upper(name)
+    lbl.TextColor3 = Colors.SubText
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 10
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.LayoutOrder = order
+    lbl.Parent = Scroll
+    return lbl
+end
 
 local SNIPE = {
     active = false,
@@ -3557,12 +3567,8 @@ local SNIPE = {
     watchConn = nil,
     loopThread = nil,
 }
-
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
--- ============================================================
--- GET REMOTES
--- ============================================================
 local function getRemotes()
     if SNIPE.remotes then return SNIPE.remotes end
     local rem = SR_Services:FindFirstChild("Remotes")
@@ -3660,24 +3666,19 @@ local function shouldFire(rar)
 end
 
 -- ============================================================
--- FIRE ANIMAL (Format sesuai remote asli)
---   ShotFx  : FireServer(Vector3)
---   HerdShoot: FireServer(id, true)
+-- FIRE ANIMAL
 -- ============================================================
 local function fireAnimal(id, pos)
     local R = getRemotes()
     if not R or not id then return end
-
     local last = SNIPE.shotHistory[id]
     if last and (SNIPE.frame - last) < 3 then return end
     SNIPE.shotHistory[id] = SNIPE.frame
 
-    -- ShotFx dulu (anti-cheat bypass)
     if R.fx and pos and typeof(pos) == "Vector3" then
         pcall(function() R.fx:FireServer(pos) end)
     end
 
-    -- HerdShoot: (id, true)
     pcall(function() R.shoot:FireServer(id, true) end)
 end
 
@@ -3686,16 +3687,13 @@ end
 -- ============================================================
 local function processAnimal(animal)
     if type(animal) ~= "table" then return end
-
     local id = animal.Id or animal.id or animal.AnimalId or animal.animalId
             or animal.UUID or animal.uuid
             or (type(animal[1]) == "number" and animal[1])
     if not id then return end
-
     local pos = animal.Position or animal.position or animal.pos or animal.Location
     if type(animal[2]) == "string" and not animal.Name then animal.Name = animal[2] end
     if type(animal[3]) == "Vector3" and not pos then pos = animal[3] end
-
     local rar = getAnimalRarity(animal)
     if shouldFire(rar) then
         fireAnimal(id, pos)
@@ -3706,7 +3704,6 @@ local function connectWatch()
     if SNIPE.watchConn then return end
     local R = getRemotes()
     if not R then return end
-
     SNIPE.watchConn = R.watch.OnClientEvent:Connect(function(...)
         local args = {...}
         if #args == 1 and type(args[1]) == "table" then
@@ -3761,16 +3758,11 @@ local function updateHerdWatch()
 end
 
 local function startSnipe()
-    if #buildZonesArray() == 0 then
-        return false, "Pilih zona dulu!"
-    end
-
+    if #buildZonesArray() == 0 then return false, "Pilih zona dulu!" end
     local R = getRemotes()
     if not R then return false, "Remote HerdShoot/Watch tidak ada!" end
-
     connectWatch()
     SNIPE.active = true
-
     if SNIPE.loopThread then task.cancel(SNIPE.loopThread) end
     SNIPE.loopThread = task.spawn(function()
         while SNIPE.active do
@@ -3778,13 +3770,13 @@ local function startSnipe()
             task.wait(1)
         end
     end)
-
     return true
 end
 
 local function stopSnipe()
     SNIPE.active = false
     SNIPE.shotHistory = {}
+    disconnectWatch()
     if SNIPE.loopThread then
         pcall(task.cancel, SNIPE.loopThread)
         SNIPE.loopThread = nil
@@ -3792,57 +3784,11 @@ local function stopSnipe()
 end
 
 -- ============================================================
--- PANEL UI (BUTUH helper global: clearContent, Scroll, Colors,
---          createUiOnlySectionLabel, createSidebarButton, PopupLayer,
---          registerBorder, ThemeColors, ActiveTheme)
--- ============================================================
-
--- Fallback: kalau helper global gak ada → bikin minimal sendiri
-local function safeCall(fn, ...)
-    if type(fn) == "function" then
-        return pcall(fn, ...)
-    end
-    return false, "helper missing"
-end
-
-local _Colors = _G.Colors or {
-    Text = Color3.fromRGB(240,240,245),
-    SubText = Color3.fromRGB(170,170,180),
-    Slot = Color3.fromRGB(30,30,36),
-    Stroke = Color3.fromRGB(80,80,90),
-    Red = Color3.fromRGB(255,80,80),
-}
-local _ActiveTheme = _G.ActiveTheme or "Dark"
-local _ThemeColors = _G.ThemeColors or { Dark = { border = Color3.fromRGB(70,70,80) }, Light = { border = Color3.fromRGB(200,200,210) } }
-local _PopupLayer = _G.PopupLayer
-
-local function _clearContent()
-    safeCall(_G.clearContent)
-end
-local function _createSectionLabel(name, order)
-    safeCall(_G.createUiOnlySectionLabel, name, order)
-end
-local function _registerBorder(stroke)
-    safeCall(_G.registerBorder, stroke)
-end
-
-local function _getScroll()
-    return _G.Scroll
-end
-
--- ============================================================
--- PANEL LOADER
+-- PANEL SNIPER
 -- ============================================================
 local function loadSniperPanel()
-    _clearContent()
-    local Scroll = _getScroll()
-    if not Scroll then
-        warn("[SNIPE] Scroll parent tidak tersedia. Pastikan script ditaruh di environment UI kamu.")
-        return
-    end
-    local PopupLayer = _PopupLayer
+    clearContent()
     local order = 1
-
     local zPopupVisible, rPopupVisible = false, false
     local zPopupFrame, rPopupFrame = nil, nil
 
@@ -3858,7 +3804,6 @@ local function loadSniperPanel()
             if not popupFrame.Visible or not btn.Parent or not popupFrame.Parent then
                 conn:Disconnect(); return
             end
-            if not PopupLayer then return end
             local absPos = btn.AbsolutePosition
             local absSize = btn.AbsoluteSize
             local layerPos = PopupLayer.AbsolutePosition
@@ -3866,29 +3811,29 @@ local function loadSniperPanel()
         end)
     end
 
-    -- 1. FARM (SELECT ZONE)
-    _createSectionLabel("FARM", order); order += 1
+    -- 1. FARM
+    createUiOnlySectionLabel("FARM", order); order += 1
 
     local dropdownRow = Instance.new("Frame")
     dropdownRow.Size = UDim2.new(1, -10, 0, 42)
-    dropdownRow.BackgroundColor3 = _Colors.Slot
+    dropdownRow.BackgroundColor3 = Colors.Slot
     dropdownRow.BorderSizePixel = 0
     dropdownRow.LayoutOrder = order; order += 1
     dropdownRow.Parent = Scroll
     Instance.new("UICorner", dropdownRow).CornerRadius = UDim.new(0, 6)
     local drStroke = Instance.new("UIStroke", dropdownRow)
-    drStroke.Color = _ThemeColors[_ActiveTheme].border
+    drStroke.Color = ThemeColors[ActiveTheme].border
     drStroke.Thickness = 1
     drStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     drStroke.Parent = dropdownRow
-    _registerBorder(drStroke)
+    registerBorder(drStroke)
 
     local drTitle = Instance.new("TextLabel")
     drTitle.Size = UDim2.new(1, -145, 0, 16)
     drTitle.Position = UDim2.new(0, 10, 0, 6)
     drTitle.BackgroundTransparency = 1
     drTitle.Text = "Select Zone"
-    drTitle.TextColor3 = _Colors.Text
+    drTitle.TextColor3 = Colors.Text
     drTitle.Font = Enum.Font.GothamMedium
     drTitle.TextSize = 11
     drTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -3899,7 +3844,7 @@ local function loadSniperPanel()
     dropBox.Position = UDim2.new(1, -135, 0.5, -12)
     dropBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
     dropBox.BorderSizePixel = 0
-    dropBox.TextColor3 = _Colors.Text
+    dropBox.TextColor3 = Colors.Text
     dropBox.Font = Enum.Font.Gotham
     dropBox.TextSize = 10
     dropBox.AutoButtonColor = false
@@ -3913,12 +3858,12 @@ local function loadSniperPanel()
     popup.Visible = false
     popup.ZIndex = 100
     popup.ClipsDescendants = true
-    if PopupLayer then popup.Parent = PopupLayer end
+    popup.Parent = PopupLayer
     zPopupFrame = popup
 
     Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 5)
     local popupStroke = Instance.new("UIStroke", popup)
-    popupStroke.Color = _Colors.Stroke
+    popupStroke.Color = Colors.Stroke
     popupStroke.Thickness = 1
     popupStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     popupStroke.Parent = popup
@@ -3959,14 +3904,14 @@ local function loadSniperPanel()
             if child:IsA("TextButton") then child:Destroy() end
         end
         for index, zoneName in ipairs(zoneList) do
-            local isSelected = (zoneName == "None") and (next(selectedZones) == nil)
+            local isSelected = (zoneName == "None" and next(selectedZones) == nil)
                               or (selectedZones[zoneName] == true)
             local item = Instance.new("TextButton")
             item.Size = UDim2.new(1, -6, 0, 27)
             item.BackgroundColor3 = isSelected and Color3.fromRGB(205,205,212) or Color3.fromRGB(43,43,52)
             item.BackgroundTransparency = isSelected and 0 or 1
             item.Text = (isSelected and "✓  " or "    ") .. zoneName
-            item.TextColor3 = isSelected and Color3.fromRGB(28,28,34) or _Colors.Text
+            item.TextColor3 = isSelected and Color3.fromRGB(28,28,34) or Colors.Text
             item.Font = Enum.Font.GothamMedium
             item.TextSize = 10
             item.TextXAlignment = Enum.TextXAlignment.Left
@@ -4005,28 +3950,28 @@ local function loadSniperPanel()
     updateZoneDisplay()
 
     -- 2. RARITY
-    _createSectionLabel("RARITY", order); order += 1
+    createUiOnlySectionLabel("RARITY", order); order += 1
 
     local rarRow = Instance.new("Frame")
     rarRow.Size = UDim2.new(1, -10, 0, 42)
-    rarRow.BackgroundColor3 = _Colors.Slot
+    rarRow.BackgroundColor3 = Colors.Slot
     rarRow.BorderSizePixel = 0
     rarRow.LayoutOrder = order; order += 1
     rarRow.Parent = Scroll
     Instance.new("UICorner", rarRow).CornerRadius = UDim.new(0, 6)
     local rrStroke = Instance.new("UIStroke", rarRow)
-    rrStroke.Color = _ThemeColors[_ActiveTheme].border
+    rrStroke.Color = ThemeColors[ActiveTheme].border
     rrStroke.Thickness = 1
     rrStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     rrStroke.Parent = rarRow
-    _registerBorder(rrStroke)
+    registerBorder(rrStroke)
 
     local rrTitle = Instance.new("TextLabel")
     rrTitle.Size = UDim2.new(1, -145, 0, 16)
     rrTitle.Position = UDim2.new(0, 10, 0, 6)
     rrTitle.BackgroundTransparency = 1
     rrTitle.Text = "Select Rarty"
-    rrTitle.TextColor3 = _Colors.Text
+    rrTitle.TextColor3 = Colors.Text
     rrTitle.Font = Enum.Font.GothamMedium
     rrTitle.TextSize = 11
     rrTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -4037,7 +3982,7 @@ local function loadSniperPanel()
     rBox.Position = UDim2.new(1, -135, 0.5, -12)
     rBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
     rBox.BorderSizePixel = 0
-    rBox.TextColor3 = _Colors.Text
+    rBox.TextColor3 = Colors.Text
     rBox.Font = Enum.Font.Gotham
     rBox.TextSize = 10
     rBox.AutoButtonColor = false
@@ -4052,12 +3997,12 @@ local function loadSniperPanel()
     rPopup.Visible = false
     rPopup.ZIndex = 100
     rPopup.ClipsDescendants = true
-    if PopupLayer then rPopup.Parent = PopupLayer end
+    rPopup.Parent = PopupLayer
     rPopupFrame = rPopup
 
     Instance.new("UICorner", rPopup).CornerRadius = UDim.new(0, 5)
     local rpStroke = Instance.new("UIStroke", rPopup)
-    rpStroke.Color = _Colors.Stroke
+    rpStroke.Color = Colors.Stroke
     rpStroke.Thickness = 1
     rpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     rpStroke.Parent = rPopup
@@ -4119,7 +4064,7 @@ local function loadSniperPanel()
                 item.BackgroundColor3 = isSelected and Color3.fromRGB(205,205,212) or Color3.fromRGB(43,43,52)
                 item.BackgroundTransparency = isSelected and 0 or 1
                 item.Text = (isSelected and "✓  " or "    ") .. rar
-                item.TextColor3 = isSelected and Color3.fromRGB(28,28,34) or _Colors.Text
+                item.TextColor3 = isSelected and Color3.fromRGB(28,28,34) or Colors.Text
                 item.Font = Enum.Font.GothamMedium
                 item.TextSize = 10
                 item.TextXAlignment = Enum.TextXAlignment.Left
@@ -4155,11 +4100,11 @@ local function loadSniperPanel()
     updateRarityDisplay()
 
     -- 3. AUTOMATIC SNIPE
-    _createSectionLabel("Automatic Snipe", order); order += 1
+    createUiOnlySectionLabel("Automatic Snipe", order); order += 1
 
     local card = Instance.new("Frame")
     card.Size = UDim2.new(1, -10, 0, 44)
-    card.BackgroundColor3 = _Colors.Slot
+    card.BackgroundColor3 = Colors.Slot
     card.BorderSizePixel = 0
     card.LayoutOrder = order; order += 1
     card.ClipsDescendants = false
@@ -4167,18 +4112,18 @@ local function loadSniperPanel()
     Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
 
     local stroke = Instance.new("UIStroke", card)
-    stroke.Color = _ThemeColors[_ActiveTheme].border
+    stroke.Color = ThemeColors[ActiveTheme].border
     stroke.Thickness = 1
     stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     stroke.Parent = card
-    _registerBorder(stroke)
+    registerBorder(stroke)
 
     local titleLabel = Instance.new("TextLabel")
     titleLabel.Size = UDim2.new(1, -62, 0, 16)
     titleLabel.Position = UDim2.new(0, 10, 0, 6)
     titleLabel.BackgroundTransparency = 1
     titleLabel.Text = "Automatic Snipe"
-    titleLabel.TextColor3 = _Colors.Text
+    titleLabel.TextColor3 = Colors.Text
     titleLabel.Font = Enum.Font.GothamSemibold
     titleLabel.TextSize = 11
     titleLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -4190,7 +4135,7 @@ local function loadSniperPanel()
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
     descLabel.Text = "Otomatis Snipe"
-    descLabel.TextColor3 = _Colors.SubText
+    descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
     descLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -4220,7 +4165,7 @@ local function loadSniperPanel()
     toggleStroke.Thickness = 1.25
     toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     toggleStroke.Parent = toggle
-    _registerBorder(toggleStroke)
+    registerBorder(toggleStroke)
 
     toggle.MouseButton1Click:Connect(function()
         local isOn = not SNIPE.active
@@ -4228,10 +4173,10 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. tostring(err)
-                descLabel.TextColor3 = _Colors.Red
+                descLabel.TextColor3 = Colors.Red
                 task.wait(2)
                 descLabel.Text = "Otomatis Snipe"
-                descLabel.TextColor3 = _Colors.SubText
+                descLabel.TextColor3 = Colors.SubText
                 return
             end
         else
@@ -4244,17 +4189,6 @@ local function loadSniperPanel()
 end
 
 -- ============================================================
--- EKSPOR GLOBAL
+-- DAFTARKAN TOMBOL SNIPER
 -- ============================================================
-_G.SNIPE_CORE = SNIPE
-_G.SNIPE_ZONE_DATA = ZONE_DATA
-_G.startSnipe = startSnipe
-_G.stopSnipe = stopSnipe
-_G.loadSniperPanel = loadSniperPanel
-
--- Daftarkan tombol Sniper (kalau helper ada)
-if type(_G.createSidebarButton) == "function" then
-    _G.createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-else
-    warn("[SNIPE] createSidebarButton tidak ditemukan. Panel bisa dipanggil manual: loadSniperPanel()")
-end
+createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
