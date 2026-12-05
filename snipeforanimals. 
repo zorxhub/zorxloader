@@ -3627,7 +3627,7 @@ local function anyRarity()
 end
 
 local function shouldFire(rar)
-    if not anyRarity() then return true end -- Jika tidak ada rarity dipilih, tembak semua
+    if not anyRarity() then return true end
     return SNIPE.rarities[rar] == true
 end
 
@@ -3724,6 +3724,18 @@ local function loadSniperPanel()
     clearContent()
     local order = 1
 
+    -- State untuk Popup agar tidak saling menimpa
+    local zPopupVisible = false
+    local rPopupVisible = false
+    local zPopupFrame, rPopupFrame = nil, nil
+    
+    local function closePopups()
+        if zPopupFrame then zPopupFrame.Visible = false; zPopupFrame.Size = UDim2.new(0, 125, 0, 0) end
+        if rPopupFrame then rPopupFrame.Visible = false; rPopupFrame.Size = UDim2.new(0, 125, 0, 0) end
+        zPopupVisible = false
+        rPopupVisible = false
+    end
+
     local function makePopupFollow(btn, popupFrame)
         local conn
         conn = RunService.RenderStepped:Connect(function()
@@ -3799,6 +3811,8 @@ local function loadSniperPanel()
     popup.ZIndex = 100
     popup.ClipsDescendants = true
     popup.Parent = PopupLayer
+    zPopupFrame = popup -- Simpan referensi
+
     Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 5)
     local popupStroke = Instance.new("UIStroke", popup)
     popupStroke.Color = Colors.Stroke
@@ -3827,8 +3841,6 @@ local function loadSniperPanel()
     popupPad.PaddingLeft = UDim.new(0, 5)
     popupPad.PaddingRight = UDim.new(0, 5)
 
-    local isOpen = false
-    -- List Zona tanpa angka
     local zoneList = {"None"}
     for i = 1, 18 do 
         table.insert(zoneList, ZONE_DATA[i] and ZONE_DATA[i].name or ("Zona " .. i)) 
@@ -3870,13 +3882,15 @@ local function loadSniperPanel()
     end
 
     dropBox.MouseButton1Click:Connect(function()
-        isOpen = not isOpen
-        if isOpen then
+        if not zPopupVisible then
+            closePopups() -- Tutup popup lain dulu
+            zPopupVisible = true
             refreshZonePopup()
             popup.Visible = true
             popup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
             makePopupFollow(dropBox, popup)
         else
+            zPopupVisible = false
             popup.Visible = false
             popup.Size = UDim2.new(0, 125, 0, 0)
         end
@@ -3913,6 +3927,17 @@ local function loadSniperPanel()
     rrTitle.TextXAlignment = Enum.TextXAlignment.Left
     rrTitle.Parent = rarRow
 
+    local rrDesc = Instance.new("TextLabel")
+    rrDesc.Size = UDim2.new(1, -145, 0, 12)
+    rrDesc.Position = UDim2.new(0, 10, 0, 22)
+    rrDesc.BackgroundTransparency = 1
+    rrDesc.Text = "Pilih Rarty"
+    rrDesc.TextColor3 = Colors.SubText
+    rrDesc.Font = Enum.Font.Gotham
+    rrDesc.TextSize = 9
+    rrDesc.TextXAlignment = Enum.TextXAlignment.Left
+    rrDesc.Parent = rarRow
+
     local rBox = Instance.new("TextButton")
     rBox.Size = UDim2.new(0, 125, 0, 24)
     rBox.Position = UDim2.new(1, -135, 0.5, -12)
@@ -3934,6 +3959,8 @@ local function loadSniperPanel()
     rPopup.ZIndex = 100
     rPopup.ClipsDescendants = true
     rPopup.Parent = PopupLayer
+    rPopupFrame = rPopup -- Simpan referensi
+
     Instance.new("UICorner", rPopup).CornerRadius = UDim.new(0, 5)
     local rpStroke = Instance.new("UIStroke", rPopup)
     rpStroke.Color = Colors.Stroke
@@ -3962,8 +3989,6 @@ local function loadSniperPanel()
     rPad.PaddingLeft = UDim.new(0, 5)
     rPad.PaddingRight = UDim.new(0, 5)
 
-    local rIsOpen = false
-
     local function updateRarityDisplay()
         local count = 0
         for _, sel in pairs(SNIPE.rarities) do if sel then count += 1 end end
@@ -3973,7 +3998,6 @@ local function loadSniperPanel()
     local function refreshRarityPopup()
         for _, child in ipairs(rScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
         
-        -- Tampilkan semua rarity tanpa harus pilih zona dulu
         for index, rar in ipairs(RARITY_LIST) do
             local isSelected = SNIPE.rarities[rar] == true
             
@@ -3981,7 +4005,6 @@ local function loadSniperPanel()
             item.Size = UDim2.new(1, -6, 0, 27)
             item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
             item.BackgroundTransparency = isSelected and 0 or 1
-            -- Text standar tanpa warna-warni, hanya centang jika dipilih
             item.Text = (isSelected and "✓  " or "    ") .. rar
             item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
             item.Font = Enum.Font.GothamMedium
@@ -4003,13 +4026,15 @@ local function loadSniperPanel()
     end
 
     rBox.MouseButton1Click:Connect(function()
-        rIsOpen = not rIsOpen
-        if rIsOpen then
+        if not rPopupVisible then
+            closePopups() -- Tutup popup lain dulu
+            rPopupVisible = true
             refreshRarityPopup()
             rPopup.Visible = true
             rPopup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
             makePopupFollow(rBox, rPopup)
         else
+            rPopupVisible = false
             rPopup.Visible = false
             rPopup.Size = UDim2.new(0, 125, 0, 0)
         end
@@ -4017,9 +4042,9 @@ local function loadSniperPanel()
     updateRarityDisplay()
 
     -- ============================================================
-    -- 3. AUTO SNIPE (DESAIN CHECKBOX)
+    -- 3. AUTOMATIC SNIPE
     -- ============================================================
-    createUiOnlySectionLabel("AUTO SNIPE", order); order += 1
+    createUiOnlySectionLabel("Automatic Snipe", order); order += 1
 
     local card = Instance.new("Frame")
     card.Size = UDim2.new(1, -10, 0, 44)
@@ -4041,7 +4066,7 @@ local function loadSniperPanel()
     titleLabel.Size = UDim2.new(1, -62, 0, 16)
     titleLabel.Position = UDim2.new(0, 10, 0, 6)
     titleLabel.BackgroundTransparency = 1
-    titleLabel.Text = "Auto Snipe"
+    titleLabel.Text = "Automatic Snipe"
     titleLabel.TextColor3 = Colors.Text
     titleLabel.Font = Enum.Font.GothamSemibold
     titleLabel.TextSize = 11
@@ -4053,8 +4078,8 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = SNIPE.active and "AKTIF" or "Hook Auto Snipe terpisah"
-    descLabel.TextColor3 = SNIPE.active and Color3.fromRGB(100, 255, 150) or Colors.SubText
+    descLabel.Text = "Otomatis Snipe" -- Diubah dari "Hook Auto Snipe terpisah"
+    descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
     descLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -4095,16 +4120,12 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err
                 descLabel.TextColor3 = Colors.Red
                 task.wait(2)
-                descLabel.Text = "Hook Auto Snipe terpisah"
+                descLabel.Text = "Otomatis Snipe" -- Error revert
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
-            descLabel.Text = "AKTIF"
-            descLabel.TextColor3 = Color3.fromRGB(100, 255, 150)
         else
             stopSnipe()
-            descLabel.Text = "Hook Auto Snipe terpisah"
-            descLabel.TextColor3 = Colors.SubText
         end
 
         toggle.Text = isOn and "✓" or ""
