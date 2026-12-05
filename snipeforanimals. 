@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (MESIN PENEMBAK v3 - TANPA HERDLIST)
+-- AUTO SNIPE CORE (MESIN PENEMBAK v4 - SUBSCRIBE WATCH)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
@@ -3553,7 +3553,6 @@ local function getRemotes()
     if not rem then return nil end
     local hs = rem:FindFirstChild("HerdShoot")
     local hw = rem:FindFirstChild("HerdWatch")
-    -- HerdList sudah dihapus, kita cuma butuh Shoot & Watch
     if not (hs and hw) then return nil end
     SNIPE.remotes = { shoot = hs, watch = hw }
     return SNIPE.remotes
@@ -3655,42 +3654,55 @@ local function shouldFire(rar)
     return SNIPE.rarities[rar] == true
 end
 
+-- ============================================================
+-- FIX 1: HERDSHOOT PAKAI (ID, TRUE)
+-- ============================================================
 local function fireAnimal(id)
     local R = getRemotes()
     if not R or not id then return end
     local last = SNIPE.shotHistory[id]
     if last and (SNIPE.frame - last) < 3 then return end
     SNIPE.shotHistory[id] = SNIPE.frame
-    pcall(function() R.shoot:FireServer(id); R.shoot:FireServer(id) end)
-    task.defer(function() pcall(function() R.shoot:FireServer(id) end) end)
+    pcall(function() 
+        R.shoot:FireServer(id, true) 
+        R.shoot:FireServer(id, true) 
+    end)
+    task.defer(function() 
+        pcall(function() R.shoot:FireServer(id, true) end) 
+    end)
 end
 
 -- ============================================================
--- PARSER HERDWATCH (SANGAT PENTING KARENA CUMA PAKE INI)
+-- FIX 2: HERDWATCH SUBSCRIBE
 -- ============================================================
+local function updateHerdWatch()
+    local R = getRemotes()
+    if not R then return end
+    local zonesArr = {}
+    for i = 1, 18 do
+        if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then
+            table.insert(zonesArr, i)
+        end
+    end
+    
+    -- Kirim daftar zona yang dipilih ke server
+    -- Sesuai format dari SimpleSpy: HerdWatch:FireServer({15, 14, 13, ...})
+    if #zonesArr > 0 then
+        pcall(function()
+            R.watch:FireServer(zonesArr)
+        end)
+    end
+end
+
 local function processAnimal(animal)
     if type(animal) ~= "table" then return end
     local id = animal.Id or animal.id or animal.AnimalId or animal.animalId or animal.UUID or animal.uuid
     if not id then return end
     
-    local az = animal.Zone or animal._Zone or animal.zone
-    local azIdx = normalizeZone(az)
-    
-    local isTarget = false
-    if azIdx then
-        -- Jika server ngasih tau ini dari zona mana
-        isTarget = selectedZones["Zona " .. azIdx] or selectedZones[ZONE_DATA[azIdx].name]
-    else
-        -- Jika server GAK ngasih tau zona, kita cek apakah rarity-nya cocok
-        -- (Karena HerdWatch biasanya cuma ngirim yg spawn di sekitar kita)
-        isTarget = true
-    end
-    
-    if isTarget then
-        local rar = getAnimalRarity(animal)
-        if shouldFire(rar) then
-            fireAnimal(id)
-        end
+    -- LANGSUNG TEMBAK KARENA HERDWATCH HANYA NGIRIM HEWAN DARI ZONA YANG KITA SUBSCRIBE
+    local rar = getAnimalRarity(animal)
+    if shouldFire(rar) then
+        fireAnimal(id)
     end
 end
 
@@ -3705,10 +3717,8 @@ local function connectWatch()
         local args = {...}
         for _, arg in ipairs(args) do
             if type(arg) == "table" then
-                -- Format: Tunggal
                 if arg.Id or arg.id or arg.AnimalId or arg.animalId or arg.Name or arg.name then
                     processAnimal(arg)
-                -- Format: List (Array)
                 else
                     for _, animal in pairs(arg) do
                         if type(animal) == "table" then processAnimal(animal) end
@@ -3732,6 +3742,7 @@ local function startSnipe()
     if not R then return false, "Remote HerdShoot/Watch tidak ada!" end
     
     connectWatch()
+    updateHerdWatch() -- Daftarkan zona ke server pas mulai snipe
     SNIPE.active = true
     return true
 end
@@ -3900,6 +3911,9 @@ local function loadSniperPanel()
                 else selectedZones[zoneName] = not selectedZones[zoneName] or nil end
                 updateZoneDisplay()
                 refreshZonePopup()
+                
+                -- FIX 3: Update subscription ke server tiap ganti zona
+                if SNIPE.active then updateHerdWatch() end 
             end)
         end
     end
