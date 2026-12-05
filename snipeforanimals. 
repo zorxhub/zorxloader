@@ -3539,7 +3539,7 @@ print("ZORX Hub - FULL FIX Loaded!")
 
 
 -- ============================================================
--- AUTO SNIPE FINAL v12 (HERDSPAWN + ZONA 1-18 + RARITY)
+-- AUTO SNIPE FINAL v13 (HERDWATCH + HERDSPAWN + FILTER)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3560,7 +3560,7 @@ end
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {}, zones = {}, 
-    shotHistory = {}, frame = 0, conn = nil
+    shotHistory = {}, frame = 0, connSpawn = nil, loopThread = nil
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
@@ -3569,16 +3569,15 @@ local function getRemotes()
     local rem = SR_Services:FindFirstChild("Remotes")
     if not rem then return nil end
     local hspawn = rem:FindFirstChild("HerdSpawn")
+    local hwatch = rem:FindFirstChild("HerdWatch") -- INI KUNCINYA
     local hs = rem:FindFirstChild("HerdShoot")
     local fx = rem:FindFirstChild("ShotFx")
-    if not (hspawn and hs) then return nil end
-    SNIPE.remotes = { spawn = hspawn, shoot = hs, fx = fx }
+    if not (hspawn and hs and hwatch) then return nil end
+    SNIPE.remotes = { spawn = hspawn, watch = hwatch, shoot = hs, fx = fx }
     return SNIPE.remotes
 end
 
--- ============================================================
--- DATA ZONA (Diperbaiki sesuai urutan game)
--- ============================================================
+-- DATA ZONA
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
     [2] = { name = "Forest", rarities = { Common={"Mushroom Man","Fox"}, Uncommon={"Owl","Deer","Boar"}, Rare={"Bear","Moose"}, Epic={"Forest Stag"} }},
@@ -3609,7 +3608,6 @@ local function cleanName(n)
     return n:gsub("[^a-z0-9]", "")
 end
 
--- MAP NAMA -> RARITY & ZONA
 local ANIMAL_RARITY_MAP = {}
 local ANIMAL_ZONE_MAP = {}
 for zoneId, zone in pairs(ZONE_DATA) do
@@ -3626,13 +3624,9 @@ local function getAnimalInfo(name)
     local cName = cleanName(name)
     local rar = ANIMAL_RARITY_MAP[cName]
     local zone = ANIMAL_ZONE_MAP[cName]
-    
-    -- Fallback (Pencarian parsial kalau nama beda tipis, misal "Monkey King" -> "Monkey")
     if not rar then
         for k, r in pairs(ANIMAL_RARITY_MAP) do
-            if cName:find(k, 1, true) then 
-                return r, ANIMAL_ZONE_MAP[k] 
-            end
+            if cName:find(k, 1, true) then return r, ANIMAL_ZONE_MAP[k] end
         end
         return "Common", nil
     end
@@ -3645,7 +3639,7 @@ local function anyRarity()
 end
 
 -- ============================================================
--- FIRE LOGIC (FILTER ZONA & RARITY)
+-- FIRE & SUBSCRIBE LOGIC
 -- ============================================================
 local function fireAnimal(id, name)
     local R = getRemotes()
@@ -3653,29 +3647,25 @@ local function fireAnimal(id, name)
 
     local rar, zoneId = getAnimalInfo(name)
     
-    -- 1. Filter Rarity
+    -- Filter Rarity
     if anyRarity() and not SNIPE.rarities[rar] then return end
 
-    -- 2. Filter Zona (Hanya berlaku kalau user milih zona)
+    -- Filter Zona
     local hasZone = false
     for _ in pairs(SNIPE.zones) do hasZone = true; break end
     if hasZone then
-        -- Kalau hewan tidak ada di database zona kita (zoneId nil), skip
         if not zoneId or not SNIPE.zones["Zona " .. zoneId] then 
-            -- Fallback: cek apakah user pilih pakai nama (misal "Farm")
             local zoneName = zoneId and ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
-            if not (zoneName and SNIPE.zones[zoneName]) then
-                return 
-            end
+            if not (zoneName and SNIPE.zones[zoneName]) then return end
         end
     end
 
-    -- Cegah spam ID yang sama
+    -- Cegah spam
     local last = SNIPE.shotHistory[id]
     if last and (SNIPE.frame - last) < 3 then return end
     SNIPE.shotHistory[id] = SNIPE.frame
 
-    -- Eksekusi Tembak
+    -- Eksekusi
     local player = game.Players.LocalPlayer
     local char = player.Character
     local myPos = char and char:FindFirstChild("HumanoidRootPart") and char.HumanoidRootPart.Position or Vector3.new(0,0,0)
@@ -3686,24 +3676,45 @@ local function fireAnimal(id, name)
     print("[SNIPE] 🔫 Nembak:", name, "| ID:", id, "| Rarity:", rar, "| Zona:", zoneId or "?")
 end
 
--- ============================================================
--- LISTENER HERDSPAWN
--- ============================================================
+-- Fungsi buat ngirim HerdWatch sesuai zona yang dicentang
+local function updateHerdWatch()
+    local R = getRemotes()
+    if not R or not R.watch then return end
+    
+    local zonesArr = {}
+    -- Kalau nggak ada zona yang dicentang, kirim semua (1-18)
+    local hasZone = false
+    for _ in pairs(SNIPE.zones) do hasZone = true; break end
+    
+    if hasZone then
+        for i = 1, 18 do
+            if SNIPE.zones["Zona " .. i] or (ZONE_DATA[i] and SNIPE.zones[ZONE_DATA[i].name]) then
+                table.insert(zonesArr, i)
+            end
+        end
+    else
+        for i = 1, 18 do table.insert(zonesArr, i) end
+    end
+    
+    if #zonesArr > 0 then
+        pcall(function() R.watch:FireServer(zonesArr) end)
+    end
+end
+
+-- Listener HerdSpawn
 local function connectSpawn()
-    if SNIPE.conn then return end
+    if SNIPE.connSpawn then return end
     local R = getRemotes()
     if not R then return end
     
-    SNIPE.conn = R.spawn.OnClientEvent:Connect(function(...)
+    SNIPE.connSpawn = R.spawn.OnClientEvent:Connect(function(...)
         if not SNIPE.active then return end
         local args = {...}
         
         for _, data in ipairs(args) do
             if type(data) == "table" then
-                -- Format 1: {Id=..., Name=...}
                 if data.Id and data.Name then
                     fireAnimal(data.Id, data.Name)
-                -- Format 2: {[1]={Id=..., Name=...}, [2]={...}}
                 else
                     for _, animal in pairs(data) do
                         if type(animal) == "table" and animal.Id and animal.Name then
@@ -3721,17 +3732,31 @@ local function startSnipe()
     if not R then return false, "Remote tidak ada!" end
     connectSpawn()
     SNIPE.active = true
+    
+    -- LANGSUNG KIRIM HERDWATCH PERTAMA KALI
+    updateHerdWatch()
+    
+    -- LOOP KIRIM HERDWATCH TIAP 1 DETIK (BIAR SERVER TERUS NGEH)
+    if SNIPE.loopThread then task.cancel(SNIPE.loopThread) end
+    SNIPE.loopThread = task.spawn(function()
+        while SNIPE.active do
+            updateHerdWatch()
+            task.wait(1)
+        end
+    end)
+    
     return true
 end
 
 local function stopSnipe()
     SNIPE.active = false
     SNIPE.shotHistory = {}
-    if SNIPE.conn then SNIPE.conn:Disconnect(); SNIPE.conn = nil end
+    if SNIPE.connSpawn then SNIPE.connSpawn:Disconnect(); SNIPE.connSpawn = nil end
+    if SNIPE.loopThread then pcall(task.cancel, SNIPE.loopThread); SNIPE.loopThread = nil end
 end
 
 -- ============================================================
--- PANEL UI
+-- PANEL UI (Sama kayak sebelumnya, nggak diubah)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -3775,7 +3800,6 @@ local function loadSniperPanel()
     local popupList = Instance.new("UIListLayout", popupScroll); popupList.SortOrder = Enum.SortOrder.LayoutOrder; popupList.Padding = UDim.new(0, 3)
     local popupPad = Instance.new("UIPadding", popupScroll); popupPad.PaddingTop = UDim.new(0, 5); popupPad.PaddingBottom = UDim.new(0, 5); popupPad.PaddingLeft = UDim.new(0, 5); popupPad.PaddingRight = UDim.new(0, 5)
 
-    -- List zona pakai nomor (Zona 1, Zona 2) biar sinkron sama map
     local zoneList = {"None"}; for i = 1, 18 do table.insert(zoneList, "Zona " .. i) end
     
     local function updateZoneDisplay()
@@ -3792,6 +3816,7 @@ local function loadSniperPanel()
             item.MouseButton1Click:Connect(function()
                 if zoneName == "None" then table.clear(SNIPE.zones) else SNIPE.zones[zoneName] = not SNIPE.zones[zoneName] or nil end
                 updateZoneDisplay(); refreshZonePopup()
+                if SNIPE.active then updateHerdWatch() end -- LANGSUNG UPDATE KALAU LAGI AKTIF
             end)
         end
     end
@@ -3865,4 +3890,4 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ Filter Zona 1-18 & Rarity Loaded!")
+print("[SNIPE] ✅ Full System (Watch + Spawn + Filter) Loaded!")
