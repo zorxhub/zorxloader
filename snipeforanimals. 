@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v22 (SNIPER FOR ANIMALS - HITSCAN FIX)
+-- AUTO SNIPE v23 (INFINITE HITSCAN LOOP - NO STOP)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3548,7 +3548,7 @@ local SNIPE = {
     active = false, remotes = nil, rarities = {}, zones = {},
     firingQueue = {}, isFiring = false, frame = 0, 
     scanThread = nil, reconnectThread = nil, spawnConn = nil,
-    lastSpawnTime = tick()
+    lastSpawnTime = tick(), shotCount = 0
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
@@ -3627,38 +3627,45 @@ local function anyRarity()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (HITSCAN)
+-- LOGIKA PENEMBAKAN (INFINITE HITSCAN LOOP)
 -- ============================================================
 local function processFiringQueue()
     if SNIPE.isFiring then return end
     SNIPE.isFiring = true
     
     task.spawn(function()
-        while #SNIPE.firingQueue > 0 and SNIPE.active do
+        while SNIPE.active do
+            -- KALAU ANTREAN KOSONG, TUNGGU TAPI TETAP CEK TERUS
+            if #SNIPE.firingQueue == 0 then
+                task.wait(0.1)
+                continue
+            end
+            
             local target = table.remove(SNIPE.firingQueue, 1)
             if target and target.id then
                 local R = getRemotes()
                 if R then
                     local shootPos = target.pos
-                    -- Kalau server gak ngirim posisi, pakai posisi player
                     if not shootPos then
                         local char = LocalPlayer.Character
                         local hrp = char and char:FindFirstChild("HumanoidRootPart")
                         shootPos = hrp and hrp.Position or Vector3.new(0,0,0)
                     end
                     
-                    -- FIX HITSCAN: Tembak pakai posisi HEWAN (bukan player)
+                    -- HITSCAN: Tembak pakai posisi HEWAN
                     if R.fx then pcall(function() R.fx:FireServer(shootPos) end) end
-                    
-                    -- Jeda mini 0.05 detik biar server sinkron posisi
                     task.wait(0.05)
-                    
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     
-                    print("[SNIPE] 🔫 Nembak:", target.name, "| ID:", target.id)
+                    SNIPE.shotCount = SNIPE.shotCount + 1
+                    print("[SNIPE] 🔫 Nembak ke-" .. SNIPE.shotCount .. ":", target.name, "| ID:", target.id)
                     
-                    -- Jeda tembak (anti-cheat rate limit)
-                    task.wait(0.8) 
+                    -- FAST BURST: Tembak 2x cepat, jeda 0.5 detik
+                    if SNIPE.shotCount % 2 == 0 then
+                        task.wait(0.5)
+                    else
+                        task.wait(0.1)
+                    end
                 end
             end
         end
@@ -3699,7 +3706,6 @@ local function connectSpawn()
         for _, arg in ipairs(args) do
             if type(arg) == "table" then
                 if arg.Id and (arg.Name or arg.name) then
-                    -- Ekstrak posisi
                     local pos = nil
                     if arg.Z and arg.Y then
                         pos = Vector3.new(arg.X or 0, arg.Y, arg.Z)
@@ -3735,6 +3741,7 @@ local function startSnipe()
     SNIPE.active = true
     SNIPE.firingQueue = {}
     SNIPE.lastSpawnTime = tick()
+    SNIPE.shotCount = 0
     connectSpawn()
 
     if SNIPE.scanThread then task.cancel(SNIPE.scanThread) end
@@ -3766,6 +3773,7 @@ local function startSnipe()
                 end
                 connectSpawn()
                 SNIPE.lastSpawnTime = tick()
+                print("[SNIPE] 🔄 Auto Recovery (Reset Koneksi)")
             end
         end
     end)
@@ -4165,7 +4173,7 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = "Otomatis Snipe (Hitscan)"
+    descLabel.Text = "Otomatis Snipe (Infinite)"
     descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
@@ -4207,7 +4215,7 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err
                 descLabel.TextColor3 = Colors.Red
                 task.wait(2)
-                descLabel.Text = "Otomatis Snipe (Hitscan)"
+                descLabel.Text = "Otomatis Snipe (Infinite)"
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
@@ -4223,4 +4231,4 @@ end
 
 -- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ Sniper for Animals - Hitscan Mode Active!")
+print("[SNIPE] ✅ Infinite Hitscan Loop Active!")
