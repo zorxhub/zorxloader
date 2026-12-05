@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v20 (ULTRA FAST SCAN + AUTO RESET RECOVERY)
+-- AUTO SNIPE v22 (SNIPER FOR ANIMALS - HITSCAN FIX)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3548,7 +3548,7 @@ local SNIPE = {
     active = false, remotes = nil, rarities = {}, zones = {},
     firingQueue = {}, isFiring = false, frame = 0, 
     scanThread = nil, reconnectThread = nil, spawnConn = nil,
-    lastSpawnTime = tick() -- Untuk deteksi kalau server diem
+    lastSpawnTime = tick()
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
@@ -3627,7 +3627,7 @@ local function anyRarity()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (FAST QUEUE)
+-- LOGIKA PENEMBAKAN (HITSCAN)
 -- ============================================================
 local function processFiringQueue()
     if SNIPE.isFiring then return end
@@ -3639,16 +3639,25 @@ local function processFiringQueue()
             if target and target.id then
                 local R = getRemotes()
                 if R then
-                    local char = LocalPlayer.Character
-                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                    local myPos = hrp and hrp.Position or Vector3.new(0,0,0)
+                    local shootPos = target.pos
+                    -- Kalau server gak ngirim posisi, pakai posisi player
+                    if not shootPos then
+                        local char = LocalPlayer.Character
+                        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                        shootPos = hrp and hrp.Position or Vector3.new(0,0,0)
+                    end
                     
-                    if R.fx then pcall(function() R.fx:FireServer(myPos) end) end
+                    -- FIX HITSCAN: Tembak pakai posisi HEWAN (bukan player)
+                    if R.fx then pcall(function() R.fx:FireServer(shootPos) end) end
+                    
+                    -- Jeda mini 0.05 detik biar server sinkron posisi
+                    task.wait(0.05)
+                    
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     
                     print("[SNIPE] 🔫 Nembak:", target.name, "| ID:", target.id)
                     
-                    -- Jeda tembak aman (anti-cheat)
+                    -- Jeda tembak (anti-cheat rate limit)
                     task.wait(0.8) 
                 end
             end
@@ -3657,7 +3666,7 @@ local function processFiringQueue()
     end)
 end
 
-local function queueAnimal(id, name)
+local function queueAnimal(id, name, pos)
     local rar, zoneId = getAnimalInfo({Name = name})
     if anyRarity() and not SNIPE.rarities[rar] then return end
 
@@ -3670,12 +3679,12 @@ local function queueAnimal(id, name)
         end
     end
 
-    table.insert(SNIPE.firingQueue, { id = id, name = name })
+    table.insert(SNIPE.firingQueue, { id = id, name = name, pos = pos })
     processFiringQueue()
 end
 
 -- ============================================================
--- CONNECT LISTENER HERDSPAWN (DENGAN TIMESTAMP)
+-- CONNECT LISTENER HERDSPAWN
 -- ============================================================
 local function connectSpawn()
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect() end
@@ -3684,17 +3693,30 @@ local function connectSpawn()
     
     SNIPE.spawnConn = R.spawn.OnClientEvent:Connect(function(...)
         if not SNIPE.active then return end
-        SNIPE.lastSpawnTime = tick() -- Tandai kalau server ngirim data
+        SNIPE.lastSpawnTime = tick()
         
         local args = {...}
         for _, arg in ipairs(args) do
             if type(arg) == "table" then
                 if arg.Id and (arg.Name or arg.name) then
-                    queueAnimal(arg.Id, arg.Name or arg.name)
+                    -- Ekstrak posisi
+                    local pos = nil
+                    if arg.Z and arg.Y then
+                        pos = Vector3.new(arg.X or 0, arg.Y, arg.Z)
+                    elseif arg.Position then
+                        pos = arg.Position
+                    end
+                    queueAnimal(arg.Id, arg.Name or arg.name, pos)
                 else
                     for _, animal in pairs(arg) do
                         if type(animal) == "table" and animal.Id and (animal.Name or animal.name) then
-                            queueAnimal(animal.Id, animal.Name or animal.name)
+                            local pos = nil
+                            if animal.Z and animal.Y then
+                                pos = Vector3.new(animal.X or 0, animal.Y, animal.Z)
+                            elseif animal.Position then
+                                pos = animal.Position
+                            end
+                            queueAnimal(animal.Id, animal.Name or animal.name, pos)
                         end
                     end
                 end
@@ -3704,7 +3726,7 @@ local function connectSpawn()
 end
 
 -- ============================================================
--- FUNGSI START & STOP (DUAL-LOOP)
+-- FUNGSI START & STOP
 -- ============================================================
 local function startSnipe()
     local R = getRemotes()
@@ -3715,7 +3737,6 @@ local function startSnipe()
     SNIPE.lastSpawnTime = tick()
     connectSpawn()
 
-    -- THREAD 1: ULTRA FAST SCAN (CCTV HerdWatch)
     if SNIPE.scanThread then task.cancel(SNIPE.scanThread) end
     SNIPE.scanThread = task.spawn(function()
         while SNIPE.active do
@@ -3730,27 +3751,21 @@ local function startSnipe()
             end
 
             pcall(function() R.watch:FireServer(zonesArr) end)
-            
-            -- SCAN SUPER CEPAT (0.2 detik)
             task.wait(0.2) 
         end
     end)
 
-    -- THREAD 2: AUTO RESET / RECOVERY KONEKSI (Kalau server diem)
     if SNIPE.reconnectThread then task.cancel(SNIPE.reconnectThread) end
     SNIPE.reconnectThread = task.spawn(function()
         while SNIPE.active do
-            task.wait(1) -- Cek tiap 1 detik
-            
-            -- Kalau 1.5 detik gak ada data masuk dari server, RESET KONEKSI
+            task.wait(1)
             if tick() - SNIPE.lastSpawnTime > 1.5 then
                 if SNIPE.spawnConn then
                     SNIPE.spawnConn:Disconnect()
                     SNIPE.spawnConn = nil
                 end
-                connectSpawn() -- Sambungin ulang
-                SNIPE.lastSpawnTime = tick() -- Reset timer
-                print("[SNIPE] 🔄 Nyandet, mereset koneksi...")
+                connectSpawn()
+                SNIPE.lastSpawnTime = tick()
             end
         end
     end)
@@ -4150,7 +4165,7 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = "Otomatis Snipe (Recovery)"
+    descLabel.Text = "Otomatis Snipe (Hitscan)"
     descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
@@ -4192,7 +4207,7 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err
                 descLabel.TextColor3 = Colors.Red
                 task.wait(2)
-                descLabel.Text = "Otomatis Snipe (Recovery)"
+                descLabel.Text = "Otomatis Snipe (Hitscan)"
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
@@ -4208,4 +4223,4 @@ end
 
 -- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ Ultra Fast & Auto Recovery Active!")
+print("[SNIPE] ✅ Sniper for Animals - Hitscan Mode Active!")
