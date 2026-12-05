@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (MESIN PENEMBAK)
+-- AUTO SNIPE CORE (FIX OCEAN & REMOTE FORMAT)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
@@ -3546,6 +3546,12 @@ local SNIPE = {
     shotHistory = {}, frame = 0
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
+
+-- DAFTAR NAMA ZONA (Dibuat global biar bisa dipakai buat filter)
+local ZONE_NAMES = {
+    "Farm", "Forest", "Savanna", "Jungle", "Desert", "Snow", "Swamp", "Ocean", "Deep Sea",
+    "Dino", "Circus", "Spoky", "Volcano", "Sakura", "Robot City", "Kingdom", "Myth", "Alien Planet"
+}
 
 local function getRemotes()
     if SNIPE.remotes then return SNIPE.remotes end
@@ -3581,8 +3587,28 @@ local function connectWatch()
             if type(arg) == "table" then
                 for _, animal in pairs(arg) do
                     if type(animal) == "table" and animal.Id then
-                        local az = tonumber(animal.Zone or animal._Zone)
-                        if not az or selectedZones[az] then
+                        local azRaw = animal.Zone or animal._Zone
+                        local azNum = nil
+                        
+                        -- 1. Kalau server ngirim angka (8)
+                        if type(azRaw) == "number" then
+                            azNum = azRaw
+                        -- 2. Kalau server ngirim teks angka ("8" atau "Zona 8")
+                        elseif type(azRaw) == "string" then
+                            azNum = tonumber(azRaw:match("%d+"))
+                            -- 3. Kalau server ngirim nama ("Ocean")
+                            if not azNum then
+                                for i, name in ipairs(ZONE_NAMES) do
+                                    if name:lower() == azRaw:lower() then
+                                        azNum = i
+                                        break
+                                    end
+                                end
+                            end
+                        end
+
+                        -- Kalau hewannya ga ada info zona, ATAU zonanya kita pilih, tembak!
+                        if not azNum or selectedZones[azNum] then
                             fireAnimal(animal.Id) 
                         end
                     end
@@ -3600,17 +3626,26 @@ local function getZonesArr()
     return arr
 end
 
+-- FUNGSI WATCH (FORMAT 100% SAMA KAYAK REMOTE SPY)
 local function subscribeWatch()
     local R = getRemotes()
     if not R then return end
     local arrZones = getZonesArr()
     if #arrZones == 0 then return end
-    pcall(function() R.watch:FireServer(unpack({ arrZones })) end)
+    
+    -- Persis seperti: local args = { { 12, 11, 10 } }
+    local args = { arrZones }
+    
+    pcall(function() 
+        R.watch:FireServer(unpack(args)) 
+    end)
+    print("[AutoSnipe] Watch Dikirim untuk Zona: " .. table.concat(arrZones, ", "))
 end
 
 local function startSnipe()
     if #getZonesArr() == 0 then return false, "Pilih zona dulu!" end
     if not getRemotes() then return false, "Remote tidak ada!" end
+    
     connectWatch()
     SNIPE.active = true
     subscribeWatch()
@@ -3622,6 +3657,8 @@ local function startSnipe()
                 local arrZones = getZonesArr()
                 if R and #arrZones > 0 then
                     local z = arrZones[math.random(#arrZones)]
+                    
+                    -- Pakai angka murni
                     local ok, res = pcall(function() return R.list:InvokeServer(z) end)
                     if ok and type(res) == "table" then
                         for _, a in ipairs(res) do
@@ -3651,12 +3688,6 @@ end
 local function loadSniperPanel()
     clearContent()
     local order = 1
-
-    -- DAFTAR NAMA ZONA (Index 1 = Farm, Index 18 = Alien Planet)
-    local ZONE_NAMES = {
-        "Farm", "Forest", "Savanna", "Jungle", "Desert", "Snow", "Swamp", "Ocean", "Deep Sea",
-        "Dino", "Circus", "Spoky", "Volcano", "Sakura", "Robot City", "Kingdom", "Myth", "Alien Planet"
-    }
 
     local function makePopupFollow(btn, popupFrame)
         local conn
@@ -3771,10 +3802,8 @@ local function loadSniperPanel()
         if #selectedIndices == 0 then
             dropBox.Text = "Pilih Zona"
         elseif #selectedIndices == 1 then
-            -- Kalau cuma milih 1, tampilin nama zonanya (contoh: "Farm")
             dropBox.Text = ZONE_NAMES[selectedIndices[1]]
         else
-            -- Kalau milih banyak, tampilin jumlahnya
             dropBox.Text = tostring(#selectedIndices) .. " Zona dipilih"
         end
     end
@@ -3782,7 +3811,6 @@ local function loadSniperPanel()
     local function refreshZonePopup()
         for _, child in ipairs(popupScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
         
-        -- 1. TOMBOL "NONE" (Buat ngehapus semua pilihan)
         local noneBtn = Instance.new("TextButton")
         noneBtn.Size = UDim2.new(1, -6, 0, 27)
         noneBtn.BackgroundColor3 = (next(selectedZones) == nil) and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
@@ -3805,14 +3833,13 @@ local function loadSniperPanel()
             refreshZonePopup()
         end)
 
-        -- 2. TOMBOL NAMA ZONA (Tanpa Centang)
         for i, zoneName in ipairs(ZONE_NAMES) do
             local isSelected = selectedZones[i] == true
             local item = Instance.new("TextButton")
             item.Size = UDim2.new(1, -6, 0, 27)
             item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
             item.BackgroundTransparency = isSelected and 0 or 1
-            item.Text = "    " .. zoneName -- Teks nama zona (tanpa centang)
+            item.Text = "    " .. zoneName
             item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
             item.Font = Enum.Font.GothamMedium
             item.TextSize = 10
@@ -3825,7 +3852,6 @@ local function loadSniperPanel()
             Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
 
             item.MouseButton1Click:Connect(function()
-                -- Tetep nyimpen ANGKA (1-18) buat dikirim ke server
                 selectedZones[i] = not selectedZones[i] or nil 
                 updateZoneDisplay()
                 refreshZonePopup()
@@ -3847,7 +3873,7 @@ local function loadSniperPanel()
     end)
     updateZoneDisplay()
 
-    -- 2. AUTO SNIPE (DESAIN CHECKBOX)
+    -- 2. AUTO SNIPE
     createUiOnlySectionLabel("AUTO SNIPE", order); order += 1
 
     local card = Instance.new("Frame")
