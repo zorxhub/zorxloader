@@ -150,13 +150,9 @@ local RainbowActive = false
 local RainbowHue = 0
 local selectedZones = {} -- multi-select UI; belum menjalankan fitur zona
 local uiOnlySelections = {
-    selectedRarty = nil,
-    selectedLockTargetPet = nil,
     selectedPetsToSell = {},
 }
 local uiOnlyToggles = {
-    autoSnipe = false,
-    autoIndex = false,
     autoBuyWeapon = false,
     autoUpgradeBase = false,
     autoBuyTraining = false,
@@ -181,11 +177,6 @@ local uiOnlyToggles = {
     implementasi aksi game/RemoteEvent untuk fitur-fitur di bawah.
 ============================================================]]
 local FeatureHooks = {
-    autoSnipe          = { on = nil, off = nil, select = nil },
-    selectedRarty      = { select = nil },
-    selectedLockTargetPet = { select = nil },
-    autoIndex          = { on = nil, off = nil, select = nil },
-    selectedZones      = { select = nil },
     autoBuyWeapon      = { on = nil, off = nil },
     autoUpgradeBase    = { on = nil, off = nil },
     autoBuyTraining    = { on = nil, off = nil },
@@ -3185,239 +3176,6 @@ local function createUiOnlyDropdown(title, description, order, stateKey, options
 end
 
 -- ============================================================
--- PANEL FARM (SEMUA KOMPONEN UI-ONLY)
--- ============================================================
-local function loadFarmPanel()
-    clearContent()
-    local order = 1
-
-    createUiOnlySectionLabel("Farm", order); order += 1
-
-    -- [ID CARD: selectedZones] SELECT -> FeatureHooks.selectedZones.select
-    -- Select Zone: multi-select None + Zona 1-18.
-    local dropdownRow = Instance.new("Frame")
-    dropdownRow.Name = "Dropdown_SelectZone"
-    dropdownRow.Size = UDim2.new(1, -10, 0, 42)
-    dropdownRow.BackgroundColor3 = Colors.Slot
-    dropdownRow.BorderSizePixel = 0
-    dropdownRow.LayoutOrder = order; order += 1
-    dropdownRow.Parent = Scroll
-
-    local drCorner = Instance.new("UICorner")
-    drCorner.CornerRadius = UDim.new(0, 6)
-    drCorner.Parent = dropdownRow
-
-    local drStroke = Instance.new("UIStroke")
-    drStroke.Color = ThemeColors[ActiveTheme].border
-    drStroke.Thickness = 1
-    drStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    drStroke.Parent = dropdownRow
-    registerBorder(drStroke)
-
-    local drTitle = Instance.new("TextLabel")
-    drTitle.Size = UDim2.new(1, -145, 0, 16)
-    drTitle.Position = UDim2.new(0, 10, 0, 6)
-    drTitle.BackgroundTransparency = 1
-    drTitle.Text = "Select Zone"
-    drTitle.TextColor3 = Colors.Text
-    drTitle.Font = Enum.Font.GothamMedium
-    drTitle.TextSize = 11
-    drTitle.TextXAlignment = Enum.TextXAlignment.Left
-    drTitle.Parent = dropdownRow
-
-    local drDesc = Instance.new("TextLabel")
-    drDesc.Size = UDim2.new(1, -145, 0, 12)
-    drDesc.Position = UDim2.new(0, 10, 0, 22)
-    drDesc.BackgroundTransparency = 1
-    drDesc.Text = "Pilih satu atau beberapa zona"
-    drDesc.TextColor3 = Colors.SubText
-    drDesc.Font = Enum.Font.Gotham
-    drDesc.TextSize = 9
-    drDesc.TextXAlignment = Enum.TextXAlignment.Left
-    drDesc.Parent = dropdownRow
-
-    local dropBox = Instance.new("TextButton")
-    dropBox.Name = "SelectZoneButton"
-    dropBox.Size = UDim2.new(0, 125, 0, 24)
-    dropBox.Position = UDim2.new(1, -135, 0.5, -12)
-    dropBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
-    dropBox.BorderSizePixel = 0
-    dropBox.TextColor3 = Colors.Text
-    dropBox.Font = Enum.Font.Gotham
-    dropBox.TextSize = 10
-    dropBox.AutoButtonColor = false
-    dropBox.Parent = dropdownRow
-
-    local dbCorner = Instance.new("UICorner")
-    dbCorner.CornerRadius = UDim.new(0, 5)
-    dbCorner.Parent = dropBox
-
-    local popup = Instance.new("Frame")
-    popup.Name = "Popup_SelectZone"
-    popup.Size = UDim2.new(0, 125, 0, 0)
-    popup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
-    popup.BorderSizePixel = 0
-    popup.Visible = false
-    popup.ZIndex = 100
-    popup.ClipsDescendants = true
-    popup.Parent = PopupLayer
-
-    local popupCorner = Instance.new("UICorner")
-    popupCorner.CornerRadius = UDim.new(0, 5)
-    popupCorner.Parent = popup
-
-    local popupStroke = Instance.new("UIStroke")
-    popupStroke.Color = Colors.Stroke
-    popupStroke.Thickness = 1
-    popupStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    popupStroke.Parent = popup
-
-    local popupScroll = Instance.new("ScrollingFrame")
-    popupScroll.Name = "ZoneOptionsScroll"
-    popupScroll.Size = UDim2.new(1, 0, 1, 0)
-    popupScroll.BackgroundTransparency = 1
-    popupScroll.BorderSizePixel = 0
-    popupScroll.ScrollBarThickness = 4
-    popupScroll.ScrollBarImageColor3 = Color3.fromRGB(190, 190, 198)
-    popupScroll.ScrollBarImageTransparency = 0
-    popupScroll.ScrollingDirection = Enum.ScrollingDirection.Y
-    popupScroll.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
-    popupScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    popupScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    popupScroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
-    popupScroll.ZIndex = 101
-    popupScroll.Parent = popup
-
-    local popupList = Instance.new("UIListLayout")
-    popupList.SortOrder = Enum.SortOrder.LayoutOrder
-    popupList.Padding = UDim.new(0, 3)
-    popupList.Parent = popupScroll
-
-    local popupPad = Instance.new("UIPadding")
-    popupPad.PaddingTop = UDim.new(0, 5)
-    popupPad.PaddingBottom = UDim.new(0, 5)
-    popupPad.PaddingLeft = UDim.new(0, 5)
-    popupPad.PaddingRight = UDim.new(0, 5)
-    popupPad.Parent = popupScroll
-
-    local isOpen = false
-    local zoneList = {"None"}
-    for zoneIndex = 1, 18 do
-        table.insert(zoneList, "Zona " .. zoneIndex)
-    end
-
-    local function updateZoneDisplay()
-        local count = 0
-        for zoneName, isSelected in pairs(selectedZones) do
-            if isSelected then count += 1 end
-        end
-
-        if count == 0 then
-            dropBox.Text = "Pilih Zona"
-        else
-            dropBox.Text = tostring(count) .. " Zona dipilih"
-        end
-    end
-
-    local function refreshZonePopup()
-        for _, child in ipairs(popupScroll:GetChildren()) do
-            if child:IsA("TextButton") then
-                child:Destroy()
-            end
-        end
-
-        for index, zoneName in ipairs(zoneList) do
-            local isSelected
-            if zoneName == "None" then
-                isSelected = next(selectedZones) == nil
-            else
-                isSelected = selectedZones[zoneName] == true
-            end
-
-            local item = Instance.new("TextButton")
-            item.Name = "ZoneOption_" .. tostring(index)
-            item.Size = UDim2.new(1, -6, 0, 27)
-            item.BackgroundColor3 = isSelected
-                and Color3.fromRGB(205, 205, 212)
-                or Color3.fromRGB(43, 43, 52)
-            item.BackgroundTransparency = isSelected and 0 or 1
-            item.BorderSizePixel = 0
-            item.Text = (isSelected and "✓  " or "    ") .. zoneName
-            item.TextColor3 = isSelected
-                and Color3.fromRGB(28, 28, 34)
-                or Colors.Text
-            item.Font = Enum.Font.GothamMedium
-            item.TextSize = 10
-            item.TextXAlignment = Enum.TextXAlignment.Left
-            item.AutoButtonColor = false
-            item.LayoutOrder = index
-            item.ZIndex = 102
-            item.Parent = popupScroll
-
-            local itemCorner = Instance.new("UICorner")
-            itemCorner.CornerRadius = UDim.new(0, 4)
-            itemCorner.Parent = item
-
-            local itemPad = Instance.new("UIPadding")
-            itemPad.PaddingLeft = UDim.new(0, 8)
-            itemPad.Parent = item
-
-            item.MouseButton1Click:Connect(function()
-                if zoneName == "None" then
-                    table.clear(selectedZones)
-                else
-                    -- Memilih beberapa zona sekaligus; klik ulang untuk membatalkan.
-                    selectedZones[zoneName] = not selectedZones[zoneName] or nil
-                end
-
-                updateZoneDisplay()
-                -- Sambungan SELECT ZONE terpisah; tidak mengubah pilihan pet/fitur lain.
-                callFeatureHook("selectedZones", "select", table.clone(selectedZones))
-                refreshZonePopup()
-            end)
-        end
-    end
-
-    dropBox.MouseButton1Click:Connect(function()
-        isOpen = not isOpen
-        if isOpen then
-            refreshZonePopup()
-
-            local absPos = dropBox.AbsolutePosition
-            local absSize = dropBox.AbsoluteSize
-            local layerPos = PopupLayer.AbsolutePosition
-            popup.Position = UDim2.new(
-                0, absPos.X - layerPos.X - 3,
-                0, absPos.Y - layerPos.Y + absSize.Y + 2
-            )
-
-            popup.Visible = true
-            -- Tampilkan maksimal 8 baris; sisanya digulir dengan scroll.
-            popup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
-            popupScroll.CanvasPosition = Vector2.new(0, 0)
-        else
-            popup.Visible = false
-            popup.Size = UDim2.new(0, 125, 0, 0)
-        end
-    end)
-
-    updateZoneDisplay()
-
-    -- [ID CARD: selectedRarty] SELECT RARITY -> FeatureHooks.selectedRarty.select
-    createUiOnlySectionLabel("Rarity", order); order += 1
-    createUiOnlyDropdown("Select Rarty", "Pilih rarity", order, "selectedRarty", {}, false); order += 1
-    -- [ID CARD: autoSnipe] ON/OFF -> FeatureHooks.autoSnipe.on / .off
-    createUiOnlySectionLabel("Auto Snipe", order); order += 1
-    createUiOnlyToggle("Auto Snipe", "Hook Auto Snipe terpisah", order, "autoSnipe"); order += 1
-    -- [ID CARD: selectedLockTargetPet] SELECT -> FeatureHooks.selectedLockTargetPet.select
-    createUiOnlySectionLabel("Lock Target Pet", order); order += 1
-    createUiOnlyDropdown("Lock Target Pet", "Pilih target pet", order, "selectedLockTargetPet", {}, false); order += 1
-    -- [ID CARD: autoIndex] ON/OFF -> FeatureHooks.autoIndex.on / .off
-    createUiOnlySectionLabel("Auto Index", order); order += 1
-    createUiOnlyToggle("Auto Index", "Hook Auto Index terpisah", order, "autoIndex")
-end
-
--- ============================================================
 -- PANEL MISC (SEMUA KOMPONEN UI-ONLY)
 -- ============================================================
 local function loadMiscPanel()
@@ -3449,7 +3207,6 @@ local function loadMiscPanel()
 end
 
 createSidebarButton("About", 1, "135090089738327", loadAboutPanel)
-createSidebarButton("Farm", 2, "98852406765639", loadFarmPanel)
 createSidebarButton("Misc", 3, "112245774650566", loadMiscPanel)
 
 local sideDivider = Instance.new("Frame")
