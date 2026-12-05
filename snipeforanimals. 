@@ -3538,10 +3538,11 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (MESIN PENEMBAK + FILTER RARITY & ZONA)
+-- AUTO SNIPE CORE (MESIN PENEMBAK v16 - ANTI-BAN & COOLDOWN)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local LocalPlayer = game.Players.LocalPlayer
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {}, zones = {},
@@ -3553,7 +3554,6 @@ local function getRemotes()
     if SNIPE.remotes then return SNIPE.remotes end
     local rem = SR_Services:FindFirstChild("Remotes")
     if not rem then return nil end
-    -- KITA TAMBAHKAN HERDSPAWN SEBAGAI PENANGKAP DATA UTAMA
     local hspawn = rem:FindFirstChild("HerdSpawn")
     local hs = rem:FindFirstChild("HerdShoot")
     local hw = rem:FindFirstChild("HerdWatch")
@@ -3563,9 +3563,7 @@ local function getRemotes()
     return SNIPE.remotes
 end
 
--- ============================================================
 -- DATA ZONA & RARITY
--- ============================================================
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
     [2] = { name = "Forest", rarities = { Common={"Mushroom Man","Fox"}, Uncommon={"Owl","Deer","Boar"}, Rare={"Bear","Moose"}, Epic={"Forest Stag"} }},
@@ -3588,7 +3586,6 @@ local ZONE_DATA = {
 }
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
-local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Ethereal",[11]="Eternal",[12]="Cosmic",[13]="Immortal",[14]="Mystery",[15]="Event"}
 
 local function cleanName(n)
     if not n then return "" end
@@ -3613,7 +3610,6 @@ local function getAnimalInfo(a)
     local cName = cleanName(nameStr)
     local rar = ANIMAL_RARITY_MAP[cName]
     local zone = ANIMAL_ZONE_MAP[cName]
-    
     if not rar then
         for k, r in pairs(ANIMAL_RARITY_MAP) do
             if cName:find(k, 1, true) then return r, ANIMAL_ZONE_MAP[k] end
@@ -3629,18 +3625,16 @@ local function anyRarity()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (DIPERBAIKI)
+-- LOGIKA PENEMBAKAN (TP + COOLDOWN)
 -- ============================================================
-local function fireAnimal(id, name)
+local function fireAnimal(id, name, pos)
     local R = getRemotes()
     if not R or not id then return end
 
     local rar, zoneId = getAnimalInfo({Name = name})
     
-    -- 1. Cek Rarity
     if anyRarity() and not SNIPE.rarities[rar] then return end
 
-    -- 2. Cek Zona
     local hasZone = false
     for _ in pairs(SNIPE.zones) do hasZone = true; break end
     if hasZone then
@@ -3650,19 +3644,28 @@ local function fireAnimal(id, name)
         end
     end
 
-    -- 3. Cegah Spam ID yang sama
+    -- Cegah spam (Cooldown 3 frame)
     local last = SNIPE.shotHistory[id]
     if last and (SNIPE.frame - last) < 3 then return end
     SNIPE.shotHistory[id] = SNIPE.frame
 
-    -- 4. EKSEKUSI TEMBAK
-    local char = game.Players.LocalPlayer.Character
-    local pos = char and char:FindFirstChild("HumanoidRootPart") and char.HumanoidRootPart.Position or Vector3.new(0,0,0)
-    
-    if R.fx then pcall(function() R.fx:FireServer(pos) end) end
+    -- TRIK TP: Teleport ke posisi hewan sebentar (biar server kira kita deket)
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp and pos and typeof(pos) == "Vector3" then
+        hrp.CFrame = CFrame.new(pos + Vector3.new(0, 5, 0))
+        task.wait(0.05) -- Jeda sebentar biar server update posisi
+    end
+
+    -- Tembak
+    local myPos = hrp and hrp.Position or Vector3.new(0,0,0)
+    if R.fx then pcall(function() R.fx:FireServer(myPos) end) end
     pcall(function() R.shoot:FireServer(id, true) end)
     
-    print("[SNIPE] 🔫 Nembak:", name, "| ID:", id, "| Rarity:", rar, "| Zona:", zoneId or "?")
+    print("[SNIPE] 🔫 Nembak:", name, "| ID:", id)
+    
+    -- Kasih napas 0.2 detik biar anti-cheat gak curiga
+    task.wait(0.2)
 end
 
 -- ============================================================
@@ -3678,14 +3681,25 @@ local function connectSpawn()
         local args = {...}
         for _, arg in ipairs(args) do
             if type(arg) == "table" then
-                -- Cek format {Id=..., Name=...}
                 if arg.Id and (arg.Name or arg.name) then
-                    fireAnimal(arg.Id, arg.Name or arg.name)
-                -- Cek format list
+                    -- Ekstrak posisi dari data server (Z, Y, X)
+                    local pos = nil
+                    if arg.Z and arg.Y then
+                        pos = Vector3.new(arg.X or 0, arg.Y, arg.Z)
+                    elseif arg.Position then
+                        pos = arg.Position
+                    end
+                    fireAnimal(arg.Id, arg.Name or arg.name, pos)
                 else
                     for _, animal in pairs(arg) do
                         if type(animal) == "table" and animal.Id and (animal.Name or animal.name) then
-                            fireAnimal(animal.Id, animal.Name or animal.name)
+                            local pos = nil
+                            if animal.Z and animal.Y then
+                                pos = Vector3.new(animal.X or 0, animal.Y, animal.Z)
+                            elseif animal.Position then
+                                pos = animal.Position
+                            end
+                            fireAnimal(animal.Id, animal.Name or animal.name, pos)
                         end
                     end
                 end
@@ -3702,12 +3716,11 @@ local function startSnipe()
     if not R then return false, "Remote tidak ada!" end
     SNIPE.active = true
     
-    -- Pasang mata-mata penangkap data
     connectSpawn()
 
-    -- Loop CCTV (HerdWatch) tiap 1 detik
     if SNIPE.watchLoop then task.cancel(SNIPE.watchLoop) end
     SNIPE.watchLoop = task.spawn(function()
+        local tick = 0
         while SNIPE.active do
             local zonesArr = {}
             for i = 1, 18 do 
@@ -3715,15 +3728,18 @@ local function startSnipe()
                     table.insert(zonesArr, i)
                 end 
             end
-            
-            -- Kalau nggak ada zona dicentang, pantau semua zona
             if #zonesArr == 0 then
                 for i = 1, 18 do table.insert(zonesArr, i) end
             end
 
-            pcall(function()
-                R.watch:FireServer(zonesArr)
-            end)
+            pcall(function() R.watch:FireServer(zonesArr) end)
+            
+            tick = tick + 1
+            -- Tiap 5 detik, reset history biar bisa nembak ID yang sama
+            if tick >= 5 then
+                tick = 0
+                SNIPE.shotHistory = {}
+            end
             
             task.wait(1)
         end
