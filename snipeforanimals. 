@@ -7563,20 +7563,38 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE FULL SCRIPT — ZONE + RARTY (GRID IDENTIK)
+-- AUTO SNIPE — ZONE + RARTY (v2 SAFE)
 -- ============================================================
-local RunService  = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
+-- Guard: pastikan ditempel DI DALAM file utama, bukan execute terpisah
+if type(createSidebarButton) ~= "function" then
+    warn("[Sniper] ❌ createSidebarButton nil!")
+    warn("[Sniper] Tempel block ini DI DALAM file sniperforanimals.lua (paling bawah), JANGAN dijalankan terpisah.")
+    return
+end
+if type(ScreenGui) ~= "Instance" then
+    warn("[Sniper] ❌ ScreenGui nil!"); return
+end
+if type(Colors) ~= "table" then
+    warn("[Sniper] ❌ Colors nil!"); return
+end
+if type(Scroll) ~= "Instance" then
+    warn("[Sniper] ❌ Scroll nil!"); return
+end
+if type(clearContent) ~= "function" then
+    warn("[Sniper] ❌ clearContent nil!"); return
+end
+
 local SR_Services = game:GetService("ReplicatedStorage")
+local RunServiceSN = game:GetService("RunService")
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
     rarityCache = {}, shotHistory = {}, frame = 0
 }
-RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
+RunServiceSN.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
 -- ============================================================
--- ZONE DATA (18 ZONES LENGKAP)
+-- ZONE DATA
 -- ============================================================
 local ZONE_DATA = {
     [1]  = { name = "Farm", rarities = {
@@ -7695,15 +7713,9 @@ local ZONE_DATA = {
     }},
 }
 
--- ============================================================
--- STATE (kalau belum ada dari parent script)
--- ============================================================
 if type(selectedZones) ~= "table" then selectedZones = {} end
 if alive == nil then alive = true end
 
--- ============================================================
--- REMOTES
--- ============================================================
 local function getRemotes()
     if SNIPE.remotes then return SNIPE.remotes end
     local rem = SR_Services:FindFirstChild("Remotes")
@@ -7716,9 +7728,6 @@ local function getRemotes()
     return SNIPE.remotes
 end
 
--- ============================================================
--- RARITY LIST & COLORS
--- ============================================================
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
 local RARITY_COLORS = {
     Common=Color3.fromRGB(180,180,180), Uncommon=Color3.fromRGB(80,220,120),
@@ -7736,9 +7745,6 @@ local function anyRarity()
     return false
 end
 
--- ============================================================
--- NORMALIZER
--- ============================================================
 local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Ethereal",[11]="Eternal",[12]="Cosmic",[13]="Immortal",[14]="Mystery",[15]="Event"}
 local function norm(s)
     if s == nil then return "Common" end
@@ -7778,9 +7784,6 @@ local function getRarity(a)
     return "Common"
 end
 
--- ============================================================
--- ZONE HELPERS
--- ============================================================
 local function getZonesArr()
     local arr = {}
     for i = 1, 18 do if selectedZones[i] then arr[#arr+1] = i end end
@@ -7788,8 +7791,7 @@ local function getZonesArr()
 end
 
 local function getAvailableRarities()
-    local avail = {}
-    local hasZone = false
+    local avail, hasZone = {}, false
     for i = 1, 18 do
         if selectedZones[i] and ZONE_DATA[i] then
             hasZone = true
@@ -7832,18 +7834,13 @@ local function shouldFire(rar, animalName, zoneId)
     local zonesArr = getZonesArr()
     if #zonesArr == 0 then return true end
     if zoneId and not selectedZones[zoneId] then return false end
-    if zoneId then
-        return isAnimalInList(zoneId, animalName or "", rar)
-    end
+    if zoneId then return isAnimalInList(zoneId, animalName or "", rar) end
     for _, zId in ipairs(zonesArr) do
         if isAnimalInList(zId, animalName or "", rar) then return true end
     end
     return false
 end
 
--- ============================================================
--- FIRE ANIMAL
--- ============================================================
 local function fireAnimal(id)
     local R = getRemotes()
     if not R or not id then return end
@@ -7854,9 +7851,6 @@ local function fireAnimal(id)
     task.defer(function() pcall(function() R.shoot:FireServer(id) end) end)
 end
 
--- ============================================================
--- WATCH CONNECTION
--- ============================================================
 local watchConnected = false
 local function connectWatch()
     if watchConnected then return end
@@ -7871,9 +7865,7 @@ local function connectWatch()
                         local az = animal.Zone or animal._Zone
                         local rar = SNIPE.rarityCache[animal.Id] or getRarity(animal)
                         SNIPE.rarityCache[animal.Id] = rar
-                        if shouldFire(rar, animal.Name, az) then
-                            fireAnimal(animal.Id)
-                        end
+                        if shouldFire(rar, animal.Name, az) then fireAnimal(animal.Id) end
                     end
                 end
             end
@@ -7881,9 +7873,6 @@ local function connectWatch()
     end)
 end
 
--- ============================================================
--- START / STOP SNIPE
--- ============================================================
 local function startSnipe()
     if #getZonesArr() == 0 then return false, "Pilih zona dulu!" end
     if not getRemotes() then return false, "Remote tidak ada!" end
@@ -7903,9 +7892,7 @@ local function startSnipe()
                                 local rar = SNIPE.rarityCache[a.Id] or getRarity(a)
                                 SNIPE.rarityCache[a.Id] = rar
                                 local az = a.Zone or a._Zone or z
-                                if shouldFire(rar, a.Name, az) then
-                                    fireAnimal(a.Id)
-                                end
+                                if shouldFire(rar, a.Name, az) then fireAnimal(a.Id) end
                             end
                         end
                     end
@@ -7923,11 +7910,7 @@ local function stopSnipe()
     SNIPE.shotHistory = {}
 end
 
--- ============================================================
--- POPUP UI — ZONE & RARTY (GRID IDENTIK)
--- ============================================================
 local activePopup = nil
-
 local function createPopup(titleText, isZona)
     if activePopup then activePopup:Destroy() end
 
@@ -7982,14 +7965,12 @@ local function createPopup(titleText, isZona)
     scr.AutomaticCanvasSize = Enum.AutomaticSize.Y
     scr.CanvasSize = UDim2.new(0,0,0,0)
 
-    -- Grid layout (SAMA untuk Zone & Rarty)
     local grid = Instance.new("UIGridLayout", scr)
     grid.CellSize = UDim2.new(0, 88, 0, 28)
     grid.CellPadding = UDim2.new(0, 4, 0, 4)
     grid.SortOrder = Enum.SortOrder.LayoutOrder
 
     if isZona then
-        -- ============ SELECT ZONE ============
         for i = 1, 18 do
             local zName = (ZONE_DATA[i] and ZONE_DATA[i].name) or ("Zona "..i)
             local b = Instance.new("TextButton")
@@ -8003,7 +7984,6 @@ local function createPopup(titleText, isZona)
             b.ZIndex = 1001
             b.Parent = scr
             Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-
             b.MouseButton1Click:Connect(function()
                 selectedZones[i] = (not selectedZones[i]) or nil
                 if selectedZones[i] then
@@ -8019,7 +7999,6 @@ local function createPopup(titleText, isZona)
             end)
         end
     else
-        -- ============ SELECT RARTY (GRID STYLE ZONE) ============
         local avail = getAvailableRarities()
         local order = 0
         for _, rar in ipairs(RARITY_LIST) do
@@ -8036,7 +8015,6 @@ local function createPopup(titleText, isZona)
                 b.ZIndex = 1001
                 b.Parent = scr
                 Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-
                 b.MouseButton1Click:Connect(function()
                     SNIPE.rarities[rar] = (not SNIPE.rarities[rar]) or nil
                     if SNIPE.rarities[rar] then
@@ -8054,9 +8032,6 @@ local function createPopup(titleText, isZona)
     end
 end
 
--- ============================================================
--- UI PANEL FARM / SNIPER
--- ============================================================
 local function loadSniperPanel()
     clearContent()
 
@@ -8128,19 +8103,16 @@ local function loadSniperPanel()
         return card, s, nil
     end
 
-    -- 1. FARM
     makeHeader("FARM", 1)
     makeCard("Select Zone", "Pilih satu atau beberapa zona", "Pilih Zona", 2, function()
         createPopup("Select Zone", true)
     end)
 
-    -- 2. RARITY
     makeHeader("RARITY", 3)
     makeCard("Select Rarty", "Pilih rarity (otomatis ikut zona)", "Pilih", 4, function()
         createPopup("Select Rarty", false)
     end)
 
-    -- 3. AUTO SNIPE
     makeHeader("AUTO SNIPE", 5)
     local snipeCard = Instance.new("Frame")
     snipeCard.Size = UDim2.new(1, 0, 0, 54)
@@ -8219,7 +8191,6 @@ local function loadSniperPanel()
     end)
 end
 
--- ============================================================
--- REGISTER SIDEBAR
--- ============================================================
-createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
+-- Register — pakai order 5 biar tidak tabrakan
+createSidebarButton("Sniper", 5, "76551269066313", loadSniperPanel)
+print("[Sniper] ✅ Loaded")
