@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v23 (INFINITE HITSCAN LOOP - NO STOP)
+-- AUTO SNIPE v24 (EXTREME FAST HITSCAN - SPAM MODE)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3627,7 +3627,7 @@ local function anyRarity()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (INFINITE HITSCAN LOOP)
+-- LOGIKA PENEMBAKAN (SPAM HITSCAN)
 -- ============================================================
 local function processFiringQueue()
     if SNIPE.isFiring then return end
@@ -3635,9 +3635,8 @@ local function processFiringQueue()
     
     task.spawn(function()
         while SNIPE.active do
-            -- KALAU ANTREAN KOSONG, TUNGGU TAPI TETAP CEK TERUS
             if #SNIPE.firingQueue == 0 then
-                task.wait(0.1)
+                task.wait(0.01) -- Cek super cepat
                 continue
             end
             
@@ -3652,20 +3651,20 @@ local function processFiringQueue()
                         shootPos = hrp and hrp.Position or Vector3.new(0,0,0)
                     end
                     
-                    -- HITSCAN: Tembak pakai posisi HEWAN
-                    if R.fx then pcall(function() R.fx:FireServer(shootPos) end) end
-                    task.wait(0.05)
+                    -- SPAM HITSCAN: Kirim ShotFx 2x biar server yakin
+                    if R.fx then 
+                        pcall(function() R.fx:FireServer(shootPos) end)
+                        pcall(function() R.fx:FireServer(shootPos) end)
+                    end
+                    
+                    -- Tembak HerdShoot
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     
                     SNIPE.shotCount = SNIPE.shotCount + 1
                     print("[SNIPE] 🔫 Nembak ke-" .. SNIPE.shotCount .. ":", target.name, "| ID:", target.id)
                     
-                    -- FAST BURST: Tembak 2x cepat, jeda 0.5 detik
-                    if SNIPE.shotCount % 2 == 0 then
-                        task.wait(0.5)
-                    else
-                        task.wait(0.1)
-                    end
+                    -- JEDA SANGAT KECIL (0.02 DETIK)
+                    task.wait(0.02)
                 end
             end
         end
@@ -3918,7 +3917,7 @@ local function loadSniperPanel()
     local function updateZoneDisplay()
         local count = 0
         for _, isSelected in pairs(selectedZones) do if isSelected then count += 1 end end
-        dropBox.Text = (count == 0) and "Pilih Zona" or (tostring(count) .. " Zona dipilih")
+        dropBox.Text = (count == 0) and "Pilih Zona" or (tostring(count) .. " Zona Dipilih")
     end
 
     local function refreshZonePopup()
@@ -4173,7 +4172,7 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = "Otomatis Snipe (Infinite)"
+    descLabel.Text = "Otomatis Snipe (Extreme)"
     descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
@@ -4215,7 +4214,7 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err
                 descLabel.TextColor3 = Colors.Red
                 task.wait(2)
-                descLabel.Text = "Otomatis Snipe (Infinite)"
+                descLabel.Text = "Otomatis Snipe (Extreme)"
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
@@ -4231,4 +4230,4 @@ end
 
 -- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ Infinite Hitscan Loop Active!")
+print("[SNIPE] ✅ Extreme Fast Hitscan Active!")
