@@ -3539,12 +3539,11 @@ print("ZORX Hub - FULL FIX Loaded!")
 
 
 -- ============================================================
--- AUTO SNIPE FINAL v11 (HERDSPAWN + ZONA & RARITY FILTER)
+-- AUTO SNIPE FINAL v12 (HERDSPAWN + ZONA 1-18 + RARITY)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
--- Helper label
 local function createUiOnlySectionLabel(name, order)
     local lbl = Instance.new("TextLabel")
     lbl.Size = UDim2.new(1, 0, 0, 16)
@@ -3577,7 +3576,9 @@ local function getRemotes()
     return SNIPE.remotes
 end
 
--- DATA ZONA (Untuk memetakan nama hewan ke zona)
+-- ============================================================
+-- DATA ZONA (Diperbaiki sesuai urutan game)
+-- ============================================================
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
     [2] = { name = "Forest", rarities = { Common={"Mushroom Man","Fox"}, Uncommon={"Owl","Deer","Boar"}, Rare={"Bear","Moose"}, Epic={"Forest Stag"} }},
@@ -3600,7 +3601,6 @@ local ZONE_DATA = {
 }
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
-local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Ethereal",[11]="Eternal",[12]="Cosmic",[13]="Immortal",[14]="Mystery",[15]="Event"}
 
 local function cleanName(n)
     if not n then return "" end
@@ -3609,7 +3609,7 @@ local function cleanName(n)
     return n:gsub("[^a-z0-9]", "")
 end
 
--- Map nama hewan ke rarity & zona
+-- MAP NAMA -> RARITY & ZONA
 local ANIMAL_RARITY_MAP = {}
 local ANIMAL_ZONE_MAP = {}
 for zoneId, zone in pairs(ZONE_DATA) do
@@ -3622,15 +3622,19 @@ for zoneId, zone in pairs(ZONE_DATA) do
 end
 
 local function getAnimalInfo(name)
+    if not name then return "Common", nil end
     local cName = cleanName(name)
-    local rar = ANIMAL_RARITY_MAP[cName] or "Common"
+    local rar = ANIMAL_RARITY_MAP[cName]
     local zone = ANIMAL_ZONE_MAP[cName]
     
-    -- Fallback pencarian parsial jika nama tidak persis
-    if rar == "Common" and not ANIMAL_RARITY_MAP[cName] then
+    -- Fallback (Pencarian parsial kalau nama beda tipis, misal "Monkey King" -> "Monkey")
+    if not rar then
         for k, r in pairs(ANIMAL_RARITY_MAP) do
-            if cName:find(k, 1, true) then rar = r; zone = ANIMAL_ZONE_MAP[k]; break end
+            if cName:find(k, 1, true) then 
+                return r, ANIMAL_ZONE_MAP[k] 
+            end
         end
+        return "Common", nil
     end
     return rar, zone
 end
@@ -3650,34 +3654,36 @@ local function fireAnimal(id, name)
     local rar, zoneId = getAnimalInfo(name)
     
     -- 1. Filter Rarity
-    if anyRarity() and not SNIPE.rarities[rar] then
-        return -- Skip kalau rarity tidak dipilih
-    end
+    if anyRarity() and not SNIPE.rarities[rar] then return end
 
-    -- 2. Filter Zona
+    -- 2. Filter Zona (Hanya berlaku kalau user milih zona)
     local hasZone = false
     for _ in pairs(SNIPE.zones) do hasZone = true; break end
     if hasZone then
-        if not zoneId or not SNIPE.zones[zoneId] then
-            return -- Skip kalau zona tidak dipilih
+        -- Kalau hewan tidak ada di database zona kita (zoneId nil), skip
+        if not zoneId or not SNIPE.zones["Zona " .. zoneId] then 
+            -- Fallback: cek apakah user pilih pakai nama (misal "Farm")
+            local zoneName = zoneId and ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
+            if not (zoneName and SNIPE.zones[zoneName]) then
+                return 
+            end
         end
     end
 
-    -- Cegah spam tembak ID yang sama
+    -- Cegah spam ID yang sama
     local last = SNIPE.shotHistory[id]
     if last and (SNIPE.frame - last) < 3 then return end
     SNIPE.shotHistory[id] = SNIPE.frame
 
-    -- Ambil posisi player (buat ShotFx)
+    -- Eksekusi Tembak
     local player = game.Players.LocalPlayer
     local char = player.Character
     local myPos = char and char:FindFirstChild("HumanoidRootPart") and char.HumanoidRootPart.Position or Vector3.new(0,0,0)
 
-    -- 3. EKSEKUSI TEMBAK
     if R.fx then pcall(function() R.fx:FireServer(myPos) end) end
     pcall(function() R.shoot:FireServer(id, true) end)
     
-    print("[SNIPE] 🔫 Nembak:", name, "| ID:", id, "| Rarity:", rar)
+    print("[SNIPE] 🔫 Nembak:", name, "| ID:", id, "| Rarity:", rar, "| Zona:", zoneId or "?")
 end
 
 -- ============================================================
@@ -3694,8 +3700,10 @@ local function connectSpawn()
         
         for _, data in ipairs(args) do
             if type(data) == "table" then
+                -- Format 1: {Id=..., Name=...}
                 if data.Id and data.Name then
                     fireAnimal(data.Id, data.Name)
+                -- Format 2: {[1]={Id=..., Name=...}, [2]={...}}
                 else
                     for _, animal in pairs(data) do
                         if type(animal) == "table" and animal.Id and animal.Name then
@@ -3767,7 +3775,8 @@ local function loadSniperPanel()
     local popupList = Instance.new("UIListLayout", popupScroll); popupList.SortOrder = Enum.SortOrder.LayoutOrder; popupList.Padding = UDim.new(0, 3)
     local popupPad = Instance.new("UIPadding", popupScroll); popupPad.PaddingTop = UDim.new(0, 5); popupPad.PaddingBottom = UDim.new(0, 5); popupPad.PaddingLeft = UDim.new(0, 5); popupPad.PaddingRight = UDim.new(0, 5)
 
-    local zoneList = {"None"}; for i = 1, 18 do table.insert(zoneList, ZONE_DATA[i] and ZONE_DATA[i].name or ("Zona " .. i)) end
+    -- List zona pakai nomor (Zona 1, Zona 2) biar sinkron sama map
+    local zoneList = {"None"}; for i = 1, 18 do table.insert(zoneList, "Zona " .. i) end
     
     local function updateZoneDisplay()
         local count = 0; for _, isSel in pairs(SNIPE.zones) do if isSel then count += 1 end end
@@ -3856,4 +3865,4 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ Auto Snipe Full Filter (HerdSpawn) Loaded!")
+print("[SNIPE] ✅ Filter Zona 1-18 & Rarity Loaded!")
