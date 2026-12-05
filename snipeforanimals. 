@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v24 (EXTREME FAST HITSCAN - SPAM MODE)
+-- AUTO SNIPE v25 (BACK TO BASIC - FAST & DIRECT)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3548,7 +3548,7 @@ local SNIPE = {
     active = false, remotes = nil, rarities = {}, zones = {},
     firingQueue = {}, isFiring = false, frame = 0, 
     scanThread = nil, reconnectThread = nil, spawnConn = nil,
-    lastSpawnTime = tick(), shotCount = 0
+    lastSpawnTime = tick()
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
@@ -3627,19 +3627,14 @@ local function anyRarity()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (SPAM HITSCAN)
+-- LOGIKA PENEMBAKAN (DIRECT QUEUE)
 -- ============================================================
 local function processFiringQueue()
     if SNIPE.isFiring then return end
     SNIPE.isFiring = true
     
     task.spawn(function()
-        while SNIPE.active do
-            if #SNIPE.firingQueue == 0 then
-                task.wait(0.01) -- Cek super cepat
-                continue
-            end
-            
+        while #SNIPE.firingQueue > 0 and SNIPE.active do
             local target = table.remove(SNIPE.firingQueue, 1)
             if target and target.id then
                 local R = getRemotes()
@@ -3651,20 +3646,15 @@ local function processFiringQueue()
                         shootPos = hrp and hrp.Position or Vector3.new(0,0,0)
                     end
                     
-                    -- SPAM HITSCAN: Kirim ShotFx 2x biar server yakin
-                    if R.fx then 
-                        pcall(function() R.fx:FireServer(shootPos) end)
-                        pcall(function() R.fx:FireServer(shootPos) end)
-                    end
-                    
-                    -- Tembak HerdShoot
+                    -- HITSCAN DIRECT
+                    if R.fx then pcall(function() R.fx:FireServer(shootPos) end) end
+                    task.wait(0.05)
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     
-                    SNIPE.shotCount = SNIPE.shotCount + 1
-                    print("[SNIPE] 🔫 Nembak ke-" .. SNIPE.shotCount .. ":", target.name, "| ID:", target.id)
+                    print("[SNIPE] 🔫 Nembak:", target.name, "| ID:", target.id)
                     
-                    -- JEDA SANGAT KECIL (0.02 DETIK)
-                    task.wait(0.02)
+                    -- Jeda aman, langsung lanjut ke antrean berikutnya
+                    task.wait(0.15)
                 end
             end
         end
@@ -3740,7 +3730,6 @@ local function startSnipe()
     SNIPE.active = true
     SNIPE.firingQueue = {}
     SNIPE.lastSpawnTime = tick()
-    SNIPE.shotCount = 0
     connectSpawn()
 
     if SNIPE.scanThread then task.cancel(SNIPE.scanThread) end
@@ -3772,7 +3761,6 @@ local function startSnipe()
                 end
                 connectSpawn()
                 SNIPE.lastSpawnTime = tick()
-                print("[SNIPE] 🔄 Auto Recovery (Reset Koneksi)")
             end
         end
     end)
@@ -3917,7 +3905,7 @@ local function loadSniperPanel()
     local function updateZoneDisplay()
         local count = 0
         for _, isSelected in pairs(selectedZones) do if isSelected then count += 1 end end
-        dropBox.Text = (count == 0) and "Pilih Zona" or (tostring(count) .. " Zona Dipilih")
+        dropBox.Text = (count == 0) and "Pilih Zona" or (tostring(count) .. " Zona dipilih")
     end
 
     local function refreshZonePopup()
@@ -4172,7 +4160,7 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = "Otomatis Snipe (Extreme)"
+    descLabel.Text = "Otomatis Snipe (Fast)"
     descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
@@ -4214,7 +4202,7 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err
                 descLabel.TextColor3 = Colors.Red
                 task.wait(2)
-                descLabel.Text = "Otomatis Snipe (Extreme)"
+                descLabel.Text = "Otomatis Snipe (Fast)"
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
@@ -4230,4 +4218,4 @@ end
 
 -- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ Extreme Fast Hitscan Active!")
+print("[SNIPE] ✅ Direct Fast Queue Active!")
