@@ -4119,7 +4119,7 @@ local function stopSnipe()
 end
 
 -- ============================================================
--- POPUP UI (ZONE + RARITY SMART FILTER)
+-- POPUP UI (ZONE & RARITY — STYLE IDENTIK / DUPLIKAT)
 -- ============================================================
 local activePopup = nil
 
@@ -4177,18 +4177,22 @@ local function createPopup(titleText, isZona)
     scr.AutomaticCanvasSize = Enum.AutomaticSize.Y
     scr.CanvasSize = UDim2.new(0,0,0,0)
 
-    if isZona then
-        local grid = Instance.new("UIGridLayout", scr)
-        grid.CellSize = UDim2.new(0, 88, 0, 28)
-        grid.CellPadding = UDim2.new(0, 4, 0, 4)
-        grid.SortOrder = Enum.SortOrder.LayoutOrder
+    -- ==============================================
+    -- GRID LAYOUT DIPAKAI UNTUK ZONE & RARITY (SAMA)
+    -- ==============================================
+    local grid = Instance.new("UIGridLayout", scr)
+    grid.CellSize = UDim2.new(0, 88, 0, 28)
+    grid.CellPadding = UDim2.new(0, 4, 0, 4)
+    grid.SortOrder = Enum.SortOrder.LayoutOrder
 
+    if isZona then
+        -- ============ SELECT ZONE ============
         for i = 1, 18 do
             local zName = (ZONE_DATA[i] and ZONE_DATA[i].name) or ("Zona "..i)
             local b = Instance.new("TextButton")
             b.BackgroundColor3 = selectedZones[i] and Colors.SlotHover or Colors.Slot
             b.TextColor3 = selectedZones[i] and ThemeColors[ActiveTheme].border or Colors.Text
-            b.Text = zName
+            b.Text = (selectedZones[i] and "✓ " or "") .. zName
             b.Font = Enum.Font.GothamBold
             b.TextSize = 9
             b.AutoButtonColor = false
@@ -4200,9 +4204,11 @@ local function createPopup(titleText, isZona)
             b.MouseButton1Click:Connect(function()
                 selectedZones[i] = (not selectedZones[i]) or nil
                 if selectedZones[i] then
+                    b.Text = "✓ " .. zName
                     b.BackgroundColor3 = Colors.SlotHover
                     b.TextColor3 = ThemeColors[ActiveTheme].border
                 else
+                    b.Text = zName
                     b.BackgroundColor3 = Colors.Slot
                     b.TextColor3 = Colors.Text
                 end
@@ -4210,31 +4216,23 @@ local function createPopup(titleText, isZona)
             end)
         end
     else
+        -- ============ SELECT RARTY (DUPLIKAT STYLE ZONE) ============
         local avail = getAvailableRarities()
-        local lay = Instance.new("UIListLayout", scr)
-        lay.Padding = UDim.new(0, 4)
-        lay.SortOrder = Enum.SortOrder.LayoutOrder
-
         local order = 0
         for _, rar in ipairs(RARITY_LIST) do
             if avail[rar] then
                 order = order + 1
                 local b = Instance.new("TextButton")
-                b.Size = UDim2.new(1, -6, 0, 30)
                 b.BackgroundColor3 = SNIPE.rarities[rar] and Colors.SlotHover or Colors.Slot
                 b.TextColor3 = SNIPE.rarities[rar] and (RARITY_COLORS[rar] or Colors.Text) or Colors.Text
                 b.Text = (SNIPE.rarities[rar] and "✓ " or "") .. rar
                 b.Font = Enum.Font.GothamBold
-                b.TextSize = 11
-                b.TextXAlignment = Enum.TextXAlignment.Left
+                b.TextSize = 9
                 b.AutoButtonColor = false
                 b.LayoutOrder = order
                 b.ZIndex = 1001
                 b.Parent = scr
                 Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-
-                local pad = Instance.new("UIPadding", b)
-                pad.PaddingLeft = UDim.new(0, 10)
 
                 b.MouseButton1Click:Connect(function()
                     SNIPE.rarities[rar] = (not SNIPE.rarities[rar]) or nil
