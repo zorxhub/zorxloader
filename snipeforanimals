@@ -3785,8 +3785,8 @@ print("ZORX Hub - FULL FIX Loaded!")
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
-    active = false, remotes = nil, rarities = {},
-    rarityCache = {}, shotHistory = {}, frame = 0
+    active = false, remotes = nil,
+    shotHistory = {}, frame = 0
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
@@ -3800,65 +3800,6 @@ local function getRemotes()
     if not (hs and hw and hl) then return nil end
     SNIPE.remotes = { shoot = hs, watch = hw, list = hl }
     return SNIPE.remotes
-end
-
-local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Eternal","Cosmic","Immortal","Mystery","Event"}
-
--- FUNGSI FILTER UTAMA
-local function shouldFire(rar)
-    local hasFilter = false
-    for _, v in pairs(SNIPE.rarities) do 
-        if v then hasFilter = true; break end 
-    end
-    -- Kalau tidak ada rarity yang dicentang, tembak semua
-    if not hasFilter then return true end 
-    -- Kalau ada yang dicentang, HANYA tembak yang cocok
-    return SNIPE.rarities[rar] == true 
-end
-
-local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Eternal",[11]="Cosmic",[12]="Immortal",[13]="Mystery",[14]="Event"}
-local function norm(s)
-    if s == nil then return "Common" end
-    if type(s) == "number" then return NUM2R[s] or "Common" end
-    s = tostring(s):lower():gsub("%s+","")
-    if s:find("immortal") or s:find("abadi") then return "Immortal" end
-    if s:find("eternal") or s:find("ethernal") then return "Eternal" end
-    if s:find("cosmic") or s:find("cosmik") then return "Cosmic" end
-    if s:find("divine") or s:find("ilahi") or s:find("godly") then return "Divine" end
-    if s:find("ancient") or s:find("kuno") then return "Ancient" end
-    if s:find("secret") or s:find("rahasia") then return "Secret" end
-    if s:find("myster") or s:find("misteri") then return "Mystery" end
-    if s:find("mythic") or s:find("mistik") or s:find("myth") then return "Mythic" end
-    if s:find("legend") or s:find("legendaris") then return "Legendary" end
-    if s:find("epic") or s:find("epik") then return "Epic" end
-    if s:find("uncommon") then return "Uncommon" end
-    if s:find("rare") or s:find("langka") then return "Rare" end
-    if s:find("event") or s:find("limited") then return "Event" end
-    return "Common"
-end
-
--- DETEKSI RARITY DARI DATA GAME
-local RARITY_FIELDS = {"Rarity","_Rarity","RarityName","RarityId","RarityType","Tier","_Tier","TierName","Grade","_Grade","Rank","Type","_Type","Class","_Class","RarityIndex","RarityValue","Stars","Star","Quality","Element","_Element"}
-local function getRarity(animal)
-    if type(animal) ~= "table" then return "Common" end
-    for _, f in ipairs(RARITY_FIELDS) do
-        local v = animal[f]
-        if v ~= nil and v ~= "" then
-            if type(v) == "table" then
-                if v.Name then return norm(v.Name) end
-                if v.Value then return norm(v.Value) end
-            else return norm(v) end
-        end
-    end
-    for _, container in ipairs({"Data","Info","Stats","Metadata","Details"}) do
-        local t = animal[container]
-        if type(t) == "table" then
-            for _, f in ipairs(RARITY_FIELDS) do
-                if t[f] ~= nil then return norm(t[f]) end
-            end
-        end
-    end
-    return "Common"
 end
 
 local function fireAnimal(id)
@@ -3884,18 +3825,9 @@ local function connectWatch()
                     if type(animal) == "table" and animal.Id then
                         local az = animal.Zone or animal._Zone
                         local azStr = "Zona " .. tostring(az)
-                        -- CEK ZONA DULU
+                        -- Cek apakah hewan ada di zona yang dipilih
                         if not az or selectedZones[azStr] then
-                            local rar = SNIPE.rarityCache[animal.Id] or getRarity(animal)
-                            SNIPE.rarityCache[animal.Id] = rar
-                            
-                            -- CEK FILTER RARITY
-                            if shouldFire(rar) then 
-                                print("[AutoSnipe] 🎯 Target Cocok:", animal.Name, "| Rarity:", rar)
-                                fireAnimal(animal.Id) 
-                            else
-                                print("[AutoSnipe] ⏭️ Skip:", animal.Name, "| Rarity:", rar)
-                            end
+                            fireAnimal(animal.Id) 
                         end
                     end
                 end
@@ -3928,9 +3860,7 @@ local function startSnipe()
                     if ok and type(res) == "table" then
                         for _, a in ipairs(res) do
                             if a and a.Id and a.Name then
-                                local rar = SNIPE.rarityCache[a.Id] or getRarity(a)
-                                SNIPE.rarityCache[a.Id] = rar
-                                if shouldFire(rar) then fireAnimal(a.Id) end
+                                fireAnimal(a.Id)
                             end
                         end
                     end
@@ -3944,12 +3874,11 @@ end
 
 local function stopSnipe()
     SNIPE.active = false
-    SNIPE.rarityCache = {}
     SNIPE.shotHistory = {}
 end
 
 -- ============================================================
--- PANEL FARM / SNIPER
+-- PANEL FARM / SNIPER (ZONA & AUTO SNIPE SAJA)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -4109,159 +4038,7 @@ local function loadSniperPanel()
     end)
     updateZoneDisplay()
 
-    -- 2. RARITY (SELECT RARTY)
-    createUiOnlySectionLabel("RARITY", order); order += 1
-    
-    local rarRow = Instance.new("Frame")
-    rarRow.Size = UDim2.new(1, -10, 0, 42)
-    rarRow.BackgroundColor3 = Colors.Slot
-    rarRow.BorderSizePixel = 0
-    rarRow.LayoutOrder = order; order += 1
-    rarRow.Parent = Scroll
-    Instance.new("UICorner", rarRow).CornerRadius = UDim.new(0, 6)
-    local rrStroke = Instance.new("UIStroke", rarRow)
-    rrStroke.Color = ThemeColors[ActiveTheme].border
-    rrStroke.Thickness = 1
-    rrStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    rrStroke.Parent = rarRow
-    registerBorder(rrStroke)
-
-    local rrTitle = Instance.new("TextLabel")
-    rrTitle.Size = UDim2.new(1, -145, 0, 16)
-    rrTitle.Position = UDim2.new(0, 10, 0, 6)
-    rrTitle.BackgroundTransparency = 1
-    rrTitle.Text = "Select Rarty"
-    rrTitle.TextColor3 = Colors.Text
-    rrTitle.Font = Enum.Font.GothamMedium
-    rrTitle.TextSize = 11
-    rrTitle.TextXAlignment = Enum.TextXAlignment.Left
-    rrTitle.Parent = rarRow
-
-    local rrDesc = Instance.new("TextLabel")
-    rrDesc.Size = UDim2.new(1, -145, 0, 12)
-    rrDesc.Position = UDim2.new(0, 10, 0, 22)
-    rrDesc.BackgroundTransparency = 1
-    rrDesc.Text = "Pilih rarity (Bisa lebih dari 1)"
-    rrDesc.TextColor3 = Colors.SubText
-    rrDesc.Font = Enum.Font.Gotham
-    rrDesc.TextSize = 9
-    rrDesc.TextXAlignment = Enum.TextXAlignment.Left
-    rrDesc.Parent = rarRow
-
-    local rarBox = Instance.new("TextButton")
-    rarBox.Size = UDim2.new(0, 125, 0, 24)
-    rarBox.Position = UDim2.new(1, -135, 0.5, -12)
-    rarBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
-    rarBox.BorderSizePixel = 0
-    rarBox.TextColor3 = Colors.Text
-    rarBox.Font = Enum.Font.Gotham
-    rarBox.TextSize = 10
-    rarBox.AutoButtonColor = false
-    rarBox.Parent = rarRow
-    Instance.new("UICorner", rarBox).CornerRadius = UDim.new(0, 5)
-
-    local rarPopup = Instance.new("Frame")
-    rarPopup.Size = UDim2.new(0, 125, 0, 0)
-    rarPopup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
-    rarPopup.BorderSizePixel = 0
-    rarPopup.Visible = false
-    rarPopup.ZIndex = 100
-    rarPopup.ClipsDescendants = true
-    rarPopup.Parent = PopupLayer
-    Instance.new("UICorner", rarPopup).CornerRadius = UDim.new(0, 5)
-    local rpStroke = Instance.new("UIStroke", rarPopup)
-    rpStroke.Color = Colors.Stroke
-    rpStroke.Thickness = 1
-    rpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    rpStroke.Parent = rarPopup
-
-    local rarScroll = Instance.new("ScrollingFrame")
-    rarScroll.Size = UDim2.new(1, 0, 1, 0)
-    rarScroll.BackgroundTransparency = 1
-    rarScroll.BorderSizePixel = 0
-    rarScroll.ScrollBarThickness = 4
-    rarScroll.ScrollBarImageColor3 = Color3.fromRGB(190, 190, 198)
-    rarScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    rarScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    rarScroll.ZIndex = 101
-    rarScroll.Parent = rarPopup
-
-    local rarList = Instance.new("UIListLayout", rarScroll)
-    rarList.SortOrder = Enum.SortOrder.LayoutOrder
-    rarList.Padding = UDim.new(0, 3)
-    
-    local rarPad = Instance.new("UIPadding", rarScroll)
-    rarPad.PaddingTop = UDim.new(0, 5)
-    rarPad.PaddingBottom = UDim.new(0, 5)
-    rarPad.PaddingLeft = UDim.new(0, 5)
-    rarPad.PaddingRight = UDim.new(0, 5)
-
-    local rarOpen = false
-    local function updateRarDisplay()
-        local count = 0
-        local names = {}
-        for k, v in pairs(SNIPE.rarities) do 
-            if v then 
-                count += 1 
-                table.insert(names, k)
-            end
-        end
-        if count == 0 then
-            rarBox.Text = "Pilih"
-        elseif count <= 2 then
-            rarBox.Text = table.concat(names, ", ")
-        else
-            rarBox.Text = tostring(count) .. " Rarity"
-        end
-    end
-
-    local function refreshRarPopup()
-        for _, child in ipairs(rarScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
-        for index, rarName in ipairs(RARITY_LIST) do
-            local isSelected = SNIPE.rarities[rarName] == true
-            local item = Instance.new("TextButton")
-            item.Size = UDim2.new(1, -6, 0, 27)
-            item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
-            item.BackgroundTransparency = isSelected and 0 or 1
-            item.Text = (isSelected and "✓  " or "    ") .. rarName
-            item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
-            item.Font = Enum.Font.GothamMedium
-            item.TextSize = 10
-            item.TextXAlignment = Enum.TextXAlignment.Left
-            item.AutoButtonColor = false
-            item.LayoutOrder = index
-            item.ZIndex = 102
-            item.Parent = rarScroll
-            Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
-            Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
-
-            item.MouseButton1Click:Connect(function()
-                if SNIPE.rarities[rarName] then
-                    SNIPE.rarities[rarName] = nil
-                else
-                    SNIPE.rarities[rarName] = true
-                end
-                updateRarDisplay()
-                refreshRarPopup()
-            end)
-        end
-    end
-
-    rarBox.MouseButton1Click:Connect(function()
-        rarOpen = not rarOpen
-        if rarOpen then
-            refreshRarPopup()
-            rarPopup.Visible = true
-            rarPopup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
-            makePopupFollow(rarBox, rarPopup)
-        else
-            rarPopup.Visible = false
-            rarPopup.Size = UDim2.new(0, 125, 0, 0)
-        end
-    end)
-    updateRarDisplay()
-
-    -- 3. AUTO SNIPE (DESAIN CHECKBOX)
+    -- 2. AUTO SNIPE (DESAIN CHECKBOX)
     createUiOnlySectionLabel("AUTO SNIPE", order); order += 1
 
     local card = Instance.new("Frame")
