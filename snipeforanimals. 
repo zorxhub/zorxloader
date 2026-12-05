@@ -3781,8 +3781,9 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE & UI (PERSIS SEPERTI TAB FARM)
+-- AUTO SNIPE CORE & UI (ZONE + RARITY SMART LOCK)
 -- ============================================================
+local RunService = game:GetService("RunService")
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3790,6 +3791,129 @@ local SNIPE = {
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
+-- ============================================================
+-- ZONE DATA (18 ZONES LENGKAP)
+-- ============================================================
+local ZONE_DATA = {
+    [1]  = { name = "Farm", rarities = {
+        Common   = {"Chick","Bunny","Pig"},
+        Uncommon = {"Sheep","Horse","Cow"},
+        Rare     = {"Scarecrow","Bull"},
+    }},
+    [2]  = { name = "Forest", rarities = {
+        Common   = {"Mushroom Man","Fox"},
+        Uncommon = {"Owl","Deer","Boar"},
+        Rare     = {"Bear","Moose"},
+        Epic     = {"Forest Stag"},
+    }},
+    [3]  = { name = "Savanna", rarities = {
+        Common   = {"Meerkat"},
+        Uncommon = {"Zebra","Hyena","Rhino"},
+        Rare     = {"Rhino Guard","Giraffe"},
+        Epic     = {"Lion","Elephant"},
+    }},
+    [4]  = { name = "Jungle", rarities = {
+        Uncommon  = {"Monkey","Sloth","Tapir"},
+        Rare      = {"Tiki Man","Jaguar"},
+        Epic      = {"Gorilla","Peacock Emperor"},
+        Legendary = {"Feathered Serpent"},
+    }},
+    [5]  = { name = "Desert", rarities = {
+        Uncommon  = {"Fennec","Vulture"},
+        Rare      = {"Mummy","Cobra"},
+        Epic      = {"Mummy Croc","Sandworm"},
+        Legendary = {"Scorpion King","Anubis"},
+    }},
+    [6]  = { name = "Snow", rarities = {
+        Uncommon  = {"Walrus"},
+        Rare      = {"Snowman","Polar Bear"},
+        Epic      = {"Mammoth","Sabertooth"},
+        Legendary = {"Wendigo","Glacier Bear"},
+        Mythic    = {"Yeti"},
+    }},
+    [7]  = { name = "Swamp", rarities = {
+        Rare      = {"Troll","Anaconda"},
+        Epic      = {"Crocodile","Plague Doctor"},
+        Legendary = {"Witch","Swamp Thing"},
+        Mythic    = {"Basilisk","Bone Centipede"},
+    }},
+    [8]  = { name = "Ocean", rarities = {
+        Rare      = {"Dolphin"},
+        Epic      = {"Orca","Whale"},
+        Legendary = {"Coral Whale","Sea Serpent"},
+        Mythic    = {"Star Jelly","Ghost Pirate"},
+        Secret    = {"World Serpent"},
+    }},
+    [9]  = { name = "Deep Sea", rarities = {
+        Epic      = {"Pufferfish","Anglerfish"},
+        Legendary = {"Shark","Narwhal"},
+        Mythic    = {"Sea King","Void Angler"},
+        Secret    = {"Kraken","Leviathan"},
+    }},
+    [10] = { name = "Dino", rarities = {
+        Epic      = {"Raptor"},
+        Legendary = {"Triceratops","Stegosaurus"},
+        Mythic    = {"Stego Fortress","Bone Chief"},
+        Secret    = {"Pterodactyl","T-Rex"},
+        Ancient   = {"Brachiosaurus"},
+    }},
+    [11] = { name = "Circus", rarities = {
+        Legendary = {"Jack-in-the-Box","Circus Seal"},
+        Mythic    = {"Boxer Kangaroo","Jester Monkey"},
+        Secret    = {"Strongman Gorilla","Clown Lion"},
+        Ancient   = {"Puppet Master","Balloon Hydra"},
+    }},
+    [12] = { name = "Spooky", rarities = {
+        Legendary = {"Skeleton Horse"},
+        Mythic    = {"Werewolf","Skeleton King"},
+        Secret    = {"Headless Horseman","Spider Queen"},
+        Ancient   = {"Bone Dragon"},
+        Divine    = {"Vampire","Nightmare"},
+    }},
+    [13] = { name = "Volcano", rarities = {
+        Mythic  = {"Lava Bull","Volcano Turtle"},
+        Secret  = {"Lava Titan","Fire Demon"},
+        Ancient = {"Demon Bull","Hellhound"},
+        Divine  = {"Magma Dragon","Demon King"},
+    }},
+    [14] = { name = "Sakura", rarities = {
+        Mythic    = {"Mountain Ram"},
+        Secret    = {"Paper Tiger","Samurai"},
+        Ancient   = {"Lucky Cat","Hoard Dragon"},
+        Divine    = {"Kirin","Kitsune"},
+        Ethereal  = {"Cloud Dragon"},
+    }},
+    [15] = { name = "Robot City", rarities = {
+        Secret   = {"Drill Mole","UFO Cow"},
+        Ancient  = {"Saw Mantis","Rocket Rhino"},
+        Divine   = {"Mecha Gorilla","Mecha Rex"},
+        Ethereal = {"Clockwork Owl","Laser Shark"},
+    }},
+    [16] = { name = "Kingdom", rarities = {
+        Secret   = {"War Boar"},
+        Ancient  = {"Fenrir","Unicorn"},
+        Divine   = {"Wyvern","Dragon"},
+        Ethereal = {"Chick Emperor","Dragon Knight"},
+        Cosmic   = {"Shadow Dragon"},
+    }},
+    [17] = { name = "Myth", rarities = {
+        Ancient  = {"Centaur","Griffin"},
+        Divine   = {"Minotaur","Cerberus"},
+        Ethereal = {"Hydra","Pegasus"},
+        Cosmic   = {"Three-Headed Dragon","Thunder Dragon"},
+    }},
+    [18] = { name = "Alien Planet", rarities = {
+        Ancient  = {"Float Beast"},
+        Divine   = {"Alien Hound","Hammer Raptor"},
+        Ethereal = {"Six-Arm Ape","Nebula Ray"},
+        Cosmic   = {"Acid Rex","Plasma Dragon"},
+        Eternal  = {"Antenna Elk"},
+    }},
+}
+
+-- ============================================================
+-- REMOTES & RARITY
+-- ============================================================
 local function getRemotes()
     if SNIPE.remotes then return SNIPE.remotes end
     local rem = SR_Services:FindFirstChild("Remotes")
@@ -3802,33 +3926,31 @@ local function getRemotes()
     return SNIPE.remotes
 end
 
-local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Eternal","Cosmic","Immortal","Mystery","Event"}
+local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
 local RARITY_COLORS = {
     Common=Color3.fromRGB(180,180,180), Uncommon=Color3.fromRGB(80,220,120),
     Rare=Color3.fromRGB(80,160,255), Epic=Color3.fromRGB(180,80,255),
     Legendary=Color3.fromRGB(255,200,60), Mythic=Color3.fromRGB(255,100,100),
     Secret=Color3.fromRGB(255,80,180), Ancient=Color3.fromRGB(200,140,80),
-    Divine=Color3.fromRGB(255,240,140), Eternal=Color3.fromRGB(140,240,255),
-    Cosmic=Color3.fromRGB(120,80,255), Immortal=Color3.fromRGB(255,60,60),
-    Mystery=Color3.fromRGB(160,100,255), Event=Color3.fromRGB(255,140,40),
+    Divine=Color3.fromRGB(255,240,140), Ethereal=Color3.fromRGB(200,220,255),
+    Eternal=Color3.fromRGB(140,240,255), Cosmic=Color3.fromRGB(120,80,255),
+    Immortal=Color3.fromRGB(255,60,60), Mystery=Color3.fromRGB(160,100,255),
+    Event=Color3.fromRGB(255,140,40),
 }
 
 local function anyRarity()
     for _, v in pairs(SNIPE.rarities) do if v then return true end end
     return false
 end
-local function shouldFire(rar)
-    if not anyRarity() then return true end
-    return SNIPE.rarities[rar] == true
-end
 
-local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Eternal",[11]="Cosmic",[12]="Immortal",[13]="Mystery",[14]="Event"}
+local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Ethereal",[11]="Eternal",[12]="Cosmic",[13]="Immortal",[14]="Mystery",[15]="Event"}
 local function norm(s)
     if s == nil then return "Common" end
     if type(s) == "number" then return NUM2R[s] or "Common" end
     s = tostring(s):lower():gsub("%s+","")
-    if s:find("immortal") then return "Immortal" end
+    if s:find("ethereal") then return "Ethereal" end
     if s:find("eternal") then return "Eternal" end
+    if s:find("immortal") then return "Immortal" end
     if s:find("cosmic") then return "Cosmic" end
     if s:find("divine") then return "Divine" end
     if s:find("ancient") then return "Ancient" end
@@ -3860,6 +3982,69 @@ local function getRarity(a)
     return "Common"
 end
 
+-- ============================================================
+-- ZONE / RARITY HELPERS
+-- ============================================================
+local function getZonesArr()
+    local arr = {}
+    for i = 1, 18 do if selectedZones[i] then arr[#arr+1] = i end end
+    return arr
+end
+
+local function getAvailableRarities()
+    local avail = {}
+    local hasZone = false
+    for i = 1, 18 do
+        if selectedZones[i] and ZONE_DATA[i] then
+            hasZone = true
+            for rar in pairs(ZONE_DATA[i].rarities) do avail[rar] = true end
+        end
+    end
+    if not hasZone then
+        for _, rar in ipairs(RARITY_LIST) do avail[rar] = true end
+    end
+    return avail
+end
+
+local function cleanupRarities()
+    if #getZonesArr() == 0 then return end
+    local avail = getAvailableRarities()
+    for rar in pairs(SNIPE.rarities) do
+        if not avail[rar] then SNIPE.rarities[rar] = nil end
+    end
+end
+
+local function normalizeName(n)
+    return tostring(n or ""):lower():gsub("%s+",""):gsub("[%-_%.]","")
+end
+
+local function isAnimalInList(zoneId, animalName, rarity)
+    local zd = ZONE_DATA[zoneId]
+    if not zd then return true end
+    local list = zd.rarities[rarity]
+    if not list then return false end
+    local target = normalizeName(animalName)
+    if target == "" then return false end
+    for _, n in ipairs(list) do
+        if normalizeName(n) == target then return true end
+    end
+    return false
+end
+
+local function shouldFire(rar, animalName, zoneId)
+    if anyRarity() and not SNIPE.rarities[rar] then return false end
+    local zonesArr = getZonesArr()
+    if #zonesArr == 0 then return true end
+    if zoneId and not selectedZones[zoneId] then return false end
+    if zoneId then
+        return isAnimalInList(zoneId, animalName or "", rar)
+    end
+    for _, zId in ipairs(zonesArr) do
+        if isAnimalInList(zId, animalName or "", rar) then return true end
+    end
+    return false
+end
+
 local function fireAnimal(id)
     local R = getRemotes()
     if not R or not id then return end
@@ -3880,24 +4065,18 @@ local function connectWatch()
         for _, arg in ipairs({...}) do
             if type(arg) == "table" then
                 for _, animal in pairs(arg) do
-                    if type(animal) == "table" and animal.Id then
+                    if type(animal) == "table" and animal.Id and animal.Name then
                         local az = animal.Zone or animal._Zone
-                        if not az or selectedZones[az] then
-                            local rar = SNIPE.rarityCache[animal.Id] or getRarity(animal)
-                            SNIPE.rarityCache[animal.Id] = rar
-                            if shouldFire(rar) then fireAnimal(animal.Id) end
+                        local rar = SNIPE.rarityCache[animal.Id] or getRarity(animal)
+                        SNIPE.rarityCache[animal.Id] = rar
+                        if shouldFire(rar, animal.Name, az) then
+                            fireAnimal(animal.Id)
                         end
                     end
                 end
             end
         end
     end)
-end
-
-local function getZonesArr()
-    local arr = {}
-    for i = 1, 18 do if selectedZones[i] then arr[#arr+1] = i end end
-    return arr
 end
 
 local function startSnipe()
@@ -3918,7 +4097,10 @@ local function startSnipe()
                             if a and a.Id and a.Name then
                                 local rar = SNIPE.rarityCache[a.Id] or getRarity(a)
                                 SNIPE.rarityCache[a.Id] = rar
-                                if shouldFire(rar) then fireAnimal(a.Id) end
+                                local az = a.Zone or a._Zone or z
+                                if shouldFire(rar, a.Name, az) then
+                                    fireAnimal(a.Id)
+                                end
                             end
                         end
                     end
@@ -3937,7 +4119,7 @@ local function stopSnipe()
 end
 
 -- ============================================================
--- POPUP UI (UNTUK SCROLL ZONA & RARITY)
+-- POPUP UI (ZONE + RARITY SMART FILTER)
 -- ============================================================
 local activePopup = nil
 
@@ -3953,8 +4135,8 @@ local function createPopup(titleText, isZona)
     activePopup = modalBg
 
     local modal = Instance.new("Frame")
-    modal.Size = UDim2.new(0, 300, 0, 320)
-    modal.Position = UDim2.new(0.5, -150, 0.5, -160)
+    modal.Size = UDim2.new(0, 300, 0, 340)
+    modal.Position = UDim2.new(0.5, -150, 0.5, -170)
     modal.BackgroundColor3 = Colors.Panel
     modal.ZIndex = 1000
     modal.Parent = modalBg
@@ -3992,80 +4174,87 @@ local function createPopup(titleText, isZona)
     scr.ScrollBarThickness = 3
     scr.ZIndex = 1001
     scr.Parent = modal
+    scr.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scr.CanvasSize = UDim2.new(0,0,0,0)
 
     if isZona then
         local grid = Instance.new("UIGridLayout", scr)
-        grid.CellSize = UDim2.new(0, 80, 0, 28)
+        grid.CellSize = UDim2.new(0, 88, 0, 28)
         grid.CellPadding = UDim2.new(0, 4, 0, 4)
         grid.SortOrder = Enum.SortOrder.LayoutOrder
-        
+
         for i = 1, 18 do
+            local zName = (ZONE_DATA[i] and ZONE_DATA[i].name) or ("Zona "..i)
             local b = Instance.new("TextButton")
             b.BackgroundColor3 = selectedZones[i] and Colors.SlotHover or Colors.Slot
             b.TextColor3 = selectedZones[i] and ThemeColors[ActiveTheme].border or Colors.Text
-            b.Text = (selectedZones[i] and "✓ " or "") .. "Zona " .. i
+            b.Text = zName
             b.Font = Enum.Font.GothamBold
-            b.TextSize = 10
+            b.TextSize = 9
             b.AutoButtonColor = false
             b.LayoutOrder = i
             b.ZIndex = 1001
             b.Parent = scr
             Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-            
+
             b.MouseButton1Click:Connect(function()
                 selectedZones[i] = (not selectedZones[i]) or nil
                 if selectedZones[i] then
-                    b.Text = "✓ Zona " .. i
                     b.BackgroundColor3 = Colors.SlotHover
                     b.TextColor3 = ThemeColors[ActiveTheme].border
                 else
-                    b.Text = "Zona " .. i
                     b.BackgroundColor3 = Colors.Slot
                     b.TextColor3 = Colors.Text
                 end
+                cleanupRarities()
             end)
         end
     else
+        local avail = getAvailableRarities()
         local lay = Instance.new("UIListLayout", scr)
         lay.Padding = UDim.new(0, 4)
         lay.SortOrder = Enum.SortOrder.LayoutOrder
 
-        for i, rar in ipairs(RARITY_LIST) do
-            local b = Instance.new("TextButton")
-            b.Size = UDim2.new(1, -6, 0, 30)
-            b.BackgroundColor3 = SNIPE.rarities[rar] and Colors.SlotHover or Colors.Slot
-            b.TextColor3 = SNIPE.rarities[rar] and (RARITY_COLORS[rar] or Colors.Text) or Colors.Text
-            b.Text = (SNIPE.rarities[rar] and "✓ " or "") .. rar
-            b.Font = Enum.Font.GothamBold
-            b.TextSize = 11
-            b.TextXAlignment = Enum.TextXAlignment.Left
-            b.AutoButtonColor = false
-            b.LayoutOrder = i
-            b.ZIndex = 1001
-            b.Parent = scr
-            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-            
-            local pad = Instance.new("UIPadding", b)
-            pad.PaddingLeft = UDim.new(0, 10)
+        local order = 0
+        for _, rar in ipairs(RARITY_LIST) do
+            if avail[rar] then
+                order = order + 1
+                local b = Instance.new("TextButton")
+                b.Size = UDim2.new(1, -6, 0, 30)
+                b.BackgroundColor3 = SNIPE.rarities[rar] and Colors.SlotHover or Colors.Slot
+                b.TextColor3 = SNIPE.rarities[rar] and (RARITY_COLORS[rar] or Colors.Text) or Colors.Text
+                b.Text = (SNIPE.rarities[rar] and "✓ " or "") .. rar
+                b.Font = Enum.Font.GothamBold
+                b.TextSize = 11
+                b.TextXAlignment = Enum.TextXAlignment.Left
+                b.AutoButtonColor = false
+                b.LayoutOrder = order
+                b.ZIndex = 1001
+                b.Parent = scr
+                Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
 
-            b.MouseButton1Click:Connect(function()
-                SNIPE.rarities[rar] = (not SNIPE.rarities[rar]) or nil
-                if SNIPE.rarities[rar] then
-                    b.Text = "✓ " .. rar
-                    b.BackgroundColor3 = Colors.SlotHover
-                    b.TextColor3 = RARITY_COLORS[rar] or Colors.Text
-                else
-                    b.Text = rar
-                    b.BackgroundColor3 = Colors.Slot
-                    b.TextColor3 = Colors.Text
-                end
-            end)
+                local pad = Instance.new("UIPadding", b)
+                pad.PaddingLeft = UDim.new(0, 10)
+
+                b.MouseButton1Click:Connect(function()
+                    SNIPE.rarities[rar] = (not SNIPE.rarities[rar]) or nil
+                    if SNIPE.rarities[rar] then
+                        b.Text = "✓ " .. rar
+                        b.BackgroundColor3 = Colors.SlotHover
+                        b.TextColor3 = RARITY_COLORS[rar] or Colors.Text
+                    else
+                        b.Text = rar
+                        b.BackgroundColor3 = Colors.Slot
+                        b.TextColor3 = Colors.Text
+                    end
+                end)
+            end
         end
     end
 end
 
 -- ============================================================
--- UI PANEL FARM (PERSIS SCREENSHOT)
+-- UI PANEL FARM
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -4095,7 +4284,7 @@ local function loadSniperPanel()
         local stroke = Instance.new("UIStroke", card)
         stroke.Color = DefaultBorder
         stroke.Thickness = 1
-        
+
         local t = Instance.new("TextLabel")
         t.Size = UDim2.new(1, -110, 0, 16)
         t.Position = UDim2.new(0, 12, 0, 8)
@@ -4106,7 +4295,7 @@ local function loadSniperPanel()
         t.TextSize = 12
         t.TextXAlignment = Enum.TextXAlignment.Left
         t.Parent = card
-        
+
         local s = Instance.new("TextLabel")
         s.Size = UDim2.new(1, -110, 0, 14)
         s.Position = UDim2.new(0, 12, 0, 26)
@@ -4138,19 +4327,16 @@ local function loadSniperPanel()
         return card, s, nil
     end
 
-    -- 1. FARM
     makeHeader("FARM", 1)
     makeCard("Select Zone", "Pilih satu atau beberapa zona", "Pilih Zona", 2, function()
         createPopup("Select Zone", true)
     end)
 
-    -- 2. RARITY
     makeHeader("RARITY", 3)
-    makeCard("Select Rarty", "Pilih rarity", "Pilih", 4, function()
+    makeCard("Select Rarty", "Pilih rarity (otomatis ikut zona)", "Pilih", 4, function()
         createPopup("Select Rarty", false)
     end)
 
-    -- 3. AUTO SNIPE
     makeHeader("AUTO SNIPE", 5)
     local snipeCard = Instance.new("Frame")
     snipeCard.Size = UDim2.new(1, 0, 0, 54)
@@ -4229,5 +4415,4 @@ local function loadSniperPanel()
     end)
 end
 
--- Hapus pemanggilan tombol lama, lalu daftarkan yang baru
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
