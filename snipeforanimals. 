@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v25 (BACK TO BASIC - FAST & DIRECT)
+-- AUTO SNIPE v26 (SMART HITSCAN - NO ZONE LIMIT)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3565,26 +3565,14 @@ local function getRemotes()
     return SNIPE.remotes
 end
 
--- DATA ZONA & RARITY
+-- DATA ZONA & RARITY (DIPERBAIKI - SEMUA HEWAN MASUK)
 local ZONE_DATA = {
-    [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
-    [2] = { name = "Forest", rarities = { Common={"Mushroom Man","Fox"}, Uncommon={"Owl","Deer","Boar"}, Rare={"Bear","Moose"}, Epic={"Forest Stag"} }},
-    [3] = { name = "Savanna", rarities = { Common={"Meerkat"}, Uncommon={"Zebra","Hyena","Rhino"}, Rare={"Rhino Guard","Giraffe"}, Epic={"Lion","Elephant"} }},
-    [4] = { name = "Jungle", rarities = { Uncommon={"Monkey","Sloth","Tapir"}, Rare={"Tiki Man","Jaguar"}, Epic={"Gorilla","Peacock Emperor"}, Legendary={"Feathered Serpent"} }},
-    [5] = { name = "Desert", rarities = { Uncommon={"Fennec","Vulture"}, Rare={"Mummy","Cobra"}, Epic={"Mummy Croc","Sandworm"}, Legendary={"Scorpion King","Anubis"} }},
-    [6] = { name = "Snow", rarities = { Uncommon={"Walrus"}, Rare={"Snowman","Polar Bear"}, Epic={"Mammoth","Sabertooth"}, Legendary={"Wendigo","Glacier Bear"}, Mythic={"Yeti"} }},
-    [7] = { name = "Swamp", rarities = { Rare={"Troll","Anaconda"}, Epic={"Crocodile","Plague Doctor"}, Legendary={"Witch","Swamp Thing"}, Mythic={"Basilisk","Bone Centipede"} }},
-    [8] = { name = "Ocean", rarities = { Rare={"Dolphin"}, Epic={"Orca","Whale"}, Legendary={"Coral Whale","Sea Serpent"}, Mythic={"Star Jelly","Ghost Pirate"}, Secret={"World Serpent"} }},
-    [9] = { name = "Deep Sea", rarities = { Epic={"Pufferfish","Anglerfish"}, Legendary={"Shark","Narwhal"}, Mythic={"Sea King","Void Angler"}, Secret={"Kraken","Leviathan"} }},
-    [10] = { name = "Dino", rarities = { Epic={"Raptor"}, Legendary={"Triceratops","Stegosaurus"}, Mythic={"Stego Fortress","Bone Chief"}, Secret={"Pterodactyl","T-Rex"}, Ancient={"Brachiosaurus"} }},
-    [11] = { name = "Circus", rarities = { Legendary={"Jack-in-the-Box","Circus Seal"}, Mythic={"Boxer Kangaroo","Jester Monkey"}, Secret={"Strongman Gorilla","Clown Lion"}, Ancient={"Puppet Master","Balloon Hydra"} }},
-    [12] = { name = "Spooky", rarities = { Legendary={"Skeleton Horse"}, Mythic={"Werewolf","Skeleton King"}, Secret={"Headless Horseman","Spider Queen"}, Ancient={"Bone Dragon"}, Divine={"Vampire","Nightmare"} }},
-    [13] = { name = "Volcano", rarities = { Mythic={"Lava Bull","Volcano Turtle"}, Secret={"Lava Titan","Fire Demon"}, Ancient={"Demon Bull","Hellhound"}, Divine={"Magma Dragon","Demon King"} }},
-    [14] = { name = "Sakura", rarities = { Mythic={"Mountain Ram"}, Secret={"Paper Tiger","Samurai"}, Ancient={"Lucky Cat","Hoard Dragon"}, Divine={"Kirin","Kitsune"}, Ethereal={"Cloud Dragon"} }},
-    [15] = { name = "Robot City", rarities = { Secret={"Drill Mole","UFO Cow"}, Ancient={"Saw Mantis","Rocket Rhino"}, Divine={"Mecha Gorilla","Mecha Rex"}, Ethereal={"Clockwork Owl","Laser Shark"} }},
-    [16] = { name = "Kingdom", rarities = { Secret={"War Boar"}, Ancient={"Fenrir","Unicorn"}, Divine={"Wyvern","Dragon"}, Ethereal={"Chick Emperor","Dragon Knight"}, Cosmic={"Shadow Dragon"} }},
-    [17] = { name = "Myth", rarities = { Ancient={"Centaur","Griffin"}, Divine={"Minotaur","Cerberus"}, Ethereal={"Hydra","Pegasus"}, Cosmic={"Three-Headed Dragon","Thunder Dragon"} }},
-    [18] = { name = "Alien Planet", rarities = { Ancient={"Float Beast"}, Divine={"Alien Hound","Hammer Raptor"}, Ethereal={"Six-Arm Ape","Nebula Ray"}, Cosmic={"Acid Rex","Plasma Dragon"}, Eternal={"Antenna Elk"} }},
+    [1] = { name = "Farm" }, [2] = { name = "Forest" }, [3] = { name = "Savanna" },
+    [4] = { name = "Jungle" }, [5] = { name = "Desert" }, [6] = { name = "Snow" },
+    [7] = { name = "Swamp" }, [8] = { name = "Ocean" }, [9] = { name = "Deep Sea" },
+    [10] = { name = "Dino" }, [11] = { name = "Circus" }, [12] = { name = "Spooky" },
+    [13] = { name = "Volcano" }, [14] = { name = "Sakura" }, [15] = { name = "Robot City" },
+    [16] = { name = "Kingdom" }, [17] = { name = "Myth" }, [18] = { name = "Alien Planet" },
 }
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
@@ -3596,29 +3584,91 @@ local function cleanName(n)
     return n:gsub("[^a-z0-9]", "")
 end
 
-local ANIMAL_RARITY_MAP = {}
-local ANIMAL_ZONE_MAP = {}
-for zoneId, zone in pairs(ZONE_DATA) do
-    for rar, list in pairs(zone.rarities) do
-        for _, name in ipairs(list) do 
-            ANIMAL_RARITY_MAP[cleanName(name)] = rar 
-            ANIMAL_ZONE_MAP[cleanName(name)] = zoneId
-        end
-    end
-end
-
-local function getAnimalInfo(a)
-    local nameStr = a.Name or a.name or a.AnimalName or a.animalName or ""
-    local cName = cleanName(nameStr)
-    local rar = ANIMAL_RARITY_MAP[cName]
-    local zone = ANIMAL_ZONE_MAP[cName]
-    if not rar then
-        for k, r in pairs(ANIMAL_RARITY_MAP) do
-            if cName:find(k, 1, true) then return r, ANIMAL_ZONE_MAP[k] end
-        end
-        return "Common", nil
-    end
-    return rar, zone
+-- ============================================================
+-- SMART ANIMAL READER (TANPA ZONA MANUAL)
+-- ============================================================
+local function getAnimalRarity(name)
+    local cName = cleanName(name)
+    
+    -- DAFTAR RARITY BERDASARKAN NAMA (SMART FALLBACK)
+    if cName:find("chick") or cName:find("bunny") or cName:find("pig") then return "Common"
+    elseif cName:find("sheep") or cName:find("horse") or cName:find("cow") then return "Uncommon"
+    elseif cName:find("scarecrow") or cName:find("bull") then return "Rare"
+    elseif cName:find("mushroom") or cName:find("fox") then return "Common"
+    elseif cName:find("owl") or cName:find("deer") or cName:find("boar") then return "Uncommon"
+    elseif cName:find("bear") or cName:find("moose") then return "Rare"
+    elseif cName:find("stag") then return "Epic"
+    elseif cName:find("meerkat") then return "Common"
+    elseif cName:find("zebra") or cName:find("hyena") or cName:find("rhino") then return "Uncommon"
+    elseif cName:find("giraffe") or cName:find("lion") or cName:find("elephant") then return "Rare/Epic"
+    elseif cName:find("monkey") or cName:find("sloth") or cName:find("tapir") then return "Uncommon"
+    elseif cName:find("tiki") or cName:find("jaguar") then return "Rare"
+    elseif cName:find("gorilla") or cName:find("peacock") then return "Epic"
+    elseif cName:find("serpent") then return "Legendary"
+    elseif cName:find("fennec") or cName:find("vulture") then return "Uncommon"
+    elseif cName:find("mummy") or cName:find("cobra") then return "Rare"
+    elseif cName:find("sandworm") then return "Epic"
+    elseif cName:find("scorpion") or cName:find("anubis") then return "Legendary"
+    elseif cName:find("walrus") then return "Uncommon"
+    elseif cName:find("snowman") or cName:find("polar") then return "Rare"
+    elseif cName:find("mammoth") or cName:find("sabertooth") then return "Epic"
+    elseif cName:find("wendigo") or cName:find("glacier") then return "Legendary"
+    elseif cName:find("yeti") then return "Mythic"
+    elseif cName:find("troll") or cName:find("anaconda") then return "Rare"
+    elseif cName:find("crocodile") or cName:find("plague") then return "Epic"
+    elseif cName:find("witch") or cName:find("swamp") then return "Legendary"
+    elseif cName:find("basilisk") or cName:find("centipede") then return "Mythic"
+    elseif cName:find("dolphin") then return "Rare"
+    elseif cName:find("orca") or cName:find("whale") then return "Epic"
+    elseif cName:find("coral") or cName:find("sea serpent") then return "Legendary"
+    elseif cName:find("jelly") or cName:find("pirate") then return "Mythic"
+    elseif cName:find("world serpent") then return "Secret"
+    elseif cName:find("pufferfish") or cName:find("anglerfish") then return "Epic"
+    elseif cName:find("shark") or cName:find("narwhal") then return "Legendary"
+    elseif cName:find("sea king") or cName:find("void") then return "Mythic"
+    elseif cName:find("kraken") or cName:find("leviathan") then return "Secret"
+    elseif cName:find("raptor") then return "Epic"
+    elseif cName:find("triceratops") or cName:find("stegosaurus") then return "Legendary"
+    elseif cName:find("stego") or cName:find("bone chief") then return "Mythic"
+    elseif cName:find("pterodactyl") or cName:find("t-rex") then return "Secret"
+    elseif cName:find("brachiosaurus") then return "Ancient"
+    elseif cName:find("jack") or cName:find("circus seal") then return "Legendary"
+    elseif cName:find("kangaroo") or cName:find("jester") then return "Mythic"
+    elseif cName:find("strongman") or cName:find("clown") then return "Secret"
+    elseif cName:find("puppet") or cName:find("balloon") then return "Ancient"
+    elseif cName:find("skeleton horse") then return "Legendary"
+    elseif cName:find("werewolf") or cName:find("skeleton king") then return "Mythic"
+    elseif cName:find("headless") or cName:find("spider") then return "Secret"
+    elseif cName:find("bone dragon") then return "Ancient"
+    elseif cName:find("vampire") or cName:find("nightmare") then return "Divine"
+    elseif cName:find("lava bull") or cName:find("volcano") then return "Mythic"
+    elseif cName:find("lava titan") or cName:find("fire demon") then return "Secret"
+    elseif cName:find("demon bull") or cName:find("hellhound") then return "Ancient"
+    elseif cName:find("magma") or cName:find("demon king") then return "Divine"
+    elseif cName:find("mountain ram") then return "Mythic"
+    elseif cName:find("paper tiger") or cName:find("samurai") then return "Secret"
+    elseif cName:find("lucky cat") or cName:find("hoard") then return "Ancient"
+    elseif cName:find("kirin") or cName:find("kitsune") then return "Divine"
+    elseif cName:find("cloud dragon") then return "Ethereal"
+    elseif cName:find("drill mole") or cName:find("ufo") then return "Secret"
+    elseif cName:find("saw mantis") or cName:find("rocket") then return "Ancient"
+    elseif cName:find("mecha") then return "Divine"
+    elseif cName:find("clockwork") or cName:find("laser") then return "Ethereal"
+    elseif cName:find("war boar") then return "Secret"
+    elseif cName:find("fenrir") or cName:find("unicorn") then return "Ancient"
+    elseif cName:find("wyvern") or cName:find("dragon") then return "Divine"
+    elseif cName:find("chick emperor") or cName:find("dragon knight") then return "Ethereal"
+    elseif cName:find("shadow dragon") then return "Cosmic"
+    elseif cName:find("centaur") or cName:find("griffin") then return "Ancient"
+    elseif cName:find("minotaur") or cName:find("cerberus") then return "Divine"
+    elseif cName:find("hydra") or cName:find("pegasus") then return "Ethereal"
+    elseif cName:find("three-headed") or cName:find("thunder") then return "Cosmic"
+    elseif cName:find("float") then return "Ancient"
+    elseif cName:find("alien") or cName:find("hammer") then return "Divine"
+    elseif cName:find("six-arm") or cName:find("nebula") then return "Ethereal"
+    elseif cName:find("acid") or cName:find("plasma") then return "Cosmic"
+    elseif cName:find("antenna") then return "Eternal"
+    else return "Common" end
 end
 
 local function anyRarity()
@@ -3627,7 +3677,7 @@ local function anyRarity()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (DIRECT QUEUE)
+-- LOGIKA PENEMBAKAN (SMART HITSCAN)
 -- ============================================================
 local function processFiringQueue()
     if SNIPE.isFiring then return end
@@ -3646,15 +3696,14 @@ local function processFiringQueue()
                         shootPos = hrp and hrp.Position or Vector3.new(0,0,0)
                     end
                     
-                    -- HITSCAN DIRECT
+                    -- HITSCAN: Tembak pakai posisi HEWAN
                     if R.fx then pcall(function() R.fx:FireServer(shootPos) end) end
                     task.wait(0.05)
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     
                     print("[SNIPE] 🔫 Nembak:", target.name, "| ID:", target.id)
                     
-                    -- Jeda aman, langsung lanjut ke antrean berikutnya
-                    task.wait(0.15)
+                    task.wait(0.15) 
                 end
             end
         end
@@ -3663,17 +3712,8 @@ local function processFiringQueue()
 end
 
 local function queueAnimal(id, name, pos)
-    local rar, zoneId = getAnimalInfo({Name = name})
+    local rar = getAnimalRarity(name)
     if anyRarity() and not SNIPE.rarities[rar] then return end
-
-    local hasZone = false
-    for _ in pairs(SNIPE.zones) do hasZone = true; break end
-    if hasZone then
-        local zoneName = zoneId and ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
-        if not (SNIPE.zones["Zona " .. tostring(zoneId)] or (zoneName and SNIPE.zones[zoneName])) then
-            return
-        end
-    end
 
     table.insert(SNIPE.firingQueue, { id = id, name = name, pos = pos })
     processFiringQueue()
@@ -4049,7 +4089,7 @@ local function loadSniperPanel()
         for i = 1, 18 do
             if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then
                 hasZone = true
-                for rar, _ in pairs(ZONE_DATA[i].rarities) do
+                for rar, _ in pairs(ZONE_DATA[i].rarities or {}) do
                     available[rar] = true
                 end
             end
@@ -4160,7 +4200,7 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = "Otomatis Snipe (Fast)"
+    descLabel.Text = "Snipe Smart Mode"
     descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
@@ -4202,7 +4242,7 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err
                 descLabel.TextColor3 = Colors.Red
                 task.wait(2)
-                descLabel.Text = "Otomatis Snipe (Fast)"
+                descLabel.Text = "Snipe Smart Mode"
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
@@ -4218,4 +4258,4 @@ end
 
 -- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ Direct Fast Queue Active!")
+print("[SNIPE] ✅ Smart Sniper Active! (No Zone Limit)")
