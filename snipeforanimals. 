@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE FINAL v18 (INFINITY LOOP + ANTI-BAN)
+-- AUTO SNIPE FINAL v19 (INFINITE SCAN + AUTO-RECOVERY)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3546,7 +3546,7 @@ local LocalPlayer = game.Players.LocalPlayer
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {}, zones = {},
-    shotHistory = {}, frame = 0, watchLoop = nil, spawnConn = nil
+    firingQueue = {}, isFiring = false, frame = 0, watchLoop = nil, spawnConn = nil
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
@@ -3625,22 +3625,18 @@ local function anyRarity()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (INFINITY LOOP)
+-- LOGIKA PENEMBAKAN (INFINITY LOOP + AUTO RECOVERY)
 -- ============================================================
-local firingQueue = {}
-local isFiring = false
-
 local function processFiringQueue()
-    if isFiring then return end
-    isFiring = true
+    if SNIPE.isFiring then return end
+    SNIPE.isFiring = true
     
     task.spawn(function()
-        while #firingQueue > 0 and SNIPE.active do
-            local target = table.remove(firingQueue, 1)
+        while #SNIPE.firingQueue > 0 and SNIPE.active do
+            local target = table.remove(SNIPE.firingQueue, 1)
             if target and target.id then
                 local R = getRemotes()
                 if R then
-                    -- Eksekusi Tembak
                     local char = LocalPlayer.Character
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
                     local myPos = hrp and hrp.Position or Vector3.new(0,0,0)
@@ -3648,24 +3644,22 @@ local function processFiringQueue()
                     if R.fx then pcall(function() R.fx:FireServer(myPos) end) end
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     
-                    print("[SNIPE] 🔫 Nembak Beruntun:", target.name, "| ID:", target.id)
+                    print("[SNIPE] 🔫 Nembak:", target.name, "| ID:", target.id)
                     
-                    -- JEDA ANTI-BAN (Wajib 1 detik biar server gak nge-kick)
+                    -- Jeda 1 detik biar anti-cheat gak nge-ban
                     task.wait(1)
                 end
             end
         end
-        isFiring = false
+        SNIPE.isFiring = false
     end)
 end
 
 local function queueAnimal(id, name)
     local rar, zoneId = getAnimalInfo({Name = name})
     
-    -- Filter Rarity
     if anyRarity() and not SNIPE.rarities[rar] then return end
 
-    -- Filter Zona
     local hasZone = false
     for _ in pairs(SNIPE.zones) do hasZone = true; break end
     if hasZone then
@@ -3675,8 +3669,7 @@ local function queueAnimal(id, name)
         end
     end
 
-    -- Masukin ke antrian (Biar gak tabrakan)
-    table.insert(firingQueue, { id = id, name = name })
+    table.insert(SNIPE.firingQueue, { id = id, name = name })
     processFiringQueue()
 end
 
@@ -3715,7 +3708,7 @@ local function startSnipe()
     if not R then return false, "Remote tidak ada!" end
     
     SNIPE.active = true
-    firingQueue = {}
+    SNIPE.firingQueue = {}
     connectSpawn()
 
     if SNIPE.watchLoop then task.cancel(SNIPE.watchLoop) end
@@ -3731,10 +3724,14 @@ local function startSnipe()
                 for i = 1, 18 do table.insert(zonesArr, i) end
             end
 
+            -- FIX: Kirim HerdWatch tiap 0.5 detik biar scan-nya brutal!
             pcall(function() R.watch:FireServer(zonesArr) end)
             
-            -- Kirim CCTV (HerdWatch) tiap 1 detik (biar data terus ngucur)
-            task.wait(1)
+            -- Auto-recovery: koneksi HerdSpawn disambungin ulang tiap 2 detik
+            task.wait(0.5)
+            if SNIPE.active then
+                connectSpawn()
+            end
         end
     end)
     
@@ -3743,13 +3740,13 @@ end
 
 local function stopSnipe()
     SNIPE.active = false
-    firingQueue = {}
+    SNIPE.firingQueue = {}
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
 end
 
 -- ============================================================
--- PANEL UI (ASLI, TIDAK DIUBAH)
+-- PANEL UI (ASLI DARI KAMU, TIDAK DIUBAH)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -4190,4 +4187,4 @@ end
 
 -- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ Infinity Loop Mode Active!")
+print("[SNIPE] ✅ Infinite Scan Mode Active!")
