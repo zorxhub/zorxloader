@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (MESIN PENEMBAK - FULL DINAMIS)
+-- AUTO SNIPE CORE (MESIN PENEMBAK)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
@@ -3582,7 +3582,6 @@ local function connectWatch()
                 for _, animal in pairs(arg) do
                     if type(animal) == "table" and animal.Id then
                         local az = tonumber(animal.Zone or animal._Zone)
-                        -- Cek zona pakai ANGKA MURNI yang dipilih di UI
                         if not az or selectedZones[az] then
                             fireAnimal(animal.Id) 
                         end
@@ -3593,7 +3592,6 @@ local function connectWatch()
     end)
 end
 
--- 1. AMBIL LIST ZONA DARI UI (ANGKA MURNI)
 local function getZonesArr()
     local arr = {}
     for i = 1, 18 do 
@@ -3602,40 +3600,28 @@ local function getZonesArr()
     return arr
 end
 
--- 2. FUNGSI WATCH (NGIKUTIN UI)
 local function subscribeWatch()
     local R = getRemotes()
     if not R then return end
     local arrZones = getZonesArr()
     if #arrZones == 0 then return end
-    
-    -- Format persis: FireServer(unpack({ {1, 2, 12} }))
-    -- Ini bakal ngirim sesuai apa yang kamu centang di UI!
-    pcall(function() 
-        R.watch:FireServer(unpack({ arrZones })) 
-    end)
-    print("[AutoSnipe] Watch Aktif untuk Zona: " .. table.concat(arrZones, ", "))
+    pcall(function() R.watch:FireServer(unpack({ arrZones })) end)
 end
 
--- 3. FUNGSI JALANIN SNIPE
 local function startSnipe()
     if #getZonesArr() == 0 then return false, "Pilih zona dulu!" end
     if not getRemotes() then return false, "Remote tidak ada!" end
-    
     connectWatch()
     SNIPE.active = true
-    subscribeWatch() -- Tembak HerdWatch pakai data dari UI
+    subscribeWatch()
     
     for w = 1, 12 do
         task.spawn(function()
             while alive and SNIPE.active do
                 local R = getRemotes()
-                local arrZones = getZonesArr() -- Ambil data dari UI tiap loop
-                
+                local arrZones = getZonesArr()
                 if R and #arrZones > 0 then
-                    local z = arrZones[math.random(#arrZones)] -- Pilih random dari zona yang dicentang
-                    
-                    -- Tembak HerdList pakai angka dari UI
+                    local z = arrZones[math.random(#arrZones)]
                     local ok, res = pcall(function() return R.list:InvokeServer(z) end)
                     if ok and type(res) == "table" then
                         for _, a in ipairs(res) do
@@ -3645,7 +3631,7 @@ local function startSnipe()
                         end
                     end
                 end
-                task.wait(0.15) -- Jeda anti rate-limit
+                task.wait(0.15)
             end
         end)
     end
@@ -3656,18 +3642,21 @@ local function stopSnipe()
     SNIPE.active = false
     SNIPE.shotHistory = {}
     local R = getRemotes()
-    if R then
-        -- Kirim array kosong buat matiin Watch
-        pcall(function() R.watch:FireServer(unpack({ {} })) end) 
-    end
+    if R then pcall(function() R.watch:FireServer(unpack({ {} })) end) end
 end
 
 -- ============================================================
--- PANEL FARM (UI SELECT ZONE ANGKA 1-18)
+-- PANEL FARM (NAMA ZONA CUSTOM)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
     local order = 1
+
+    -- DAFTAR NAMA ZONA (Index 1 = Farm, Index 18 = Alien Planet)
+    local ZONE_NAMES = {
+        "Farm", "Forest", "Savanna", "Jungle", "Desert", "Snow", "Swamp", "Ocean", "Deep Sea",
+        "Dino", "Circus", "Spoky", "Volcano", "Sakura", "Robot City", "Kingdom", "Myth", "Alien Planet"
+    }
 
     local function makePopupFollow(btn, popupFrame)
         local conn
@@ -3771,43 +3760,73 @@ local function loadSniperPanel()
     popupPad.PaddingRight = UDim.new(0, 5)
 
     local isOpen = false
-    -- List Zona pakai angka murni: None, 1, 2, 3 ... 18
-    local zoneList = {"None", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}
 
     local function updateZoneDisplay()
-        local count = 0
-        for _, isSelected in pairs(selectedZones) do if isSelected then count += 1 end end
-        dropBox.Text = (count == 0) and "Pilih Zona" or (tostring(count) .. " Zona dipilih")
+        local selectedIndices = {}
+        for k, v in pairs(selectedZones) do
+            if v then table.insert(selectedIndices, k) end
+        end
+        table.sort(selectedIndices)
+
+        if #selectedIndices == 0 then
+            dropBox.Text = "Pilih Zona"
+        elseif #selectedIndices == 1 then
+            -- Kalau cuma milih 1, tampilin nama zonanya (contoh: "Farm")
+            dropBox.Text = ZONE_NAMES[selectedIndices[1]]
+        else
+            -- Kalau milih banyak, tampilin jumlahnya
+            dropBox.Text = tostring(#selectedIndices) .. " Zona dipilih"
+        end
     end
 
     local function refreshZonePopup()
         for _, child in ipairs(popupScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
-        for index, zoneNum in ipairs(zoneList) do
-            local isSelected = (zoneNum == "None" and next(selectedZones) == nil) or (selectedZones[zoneNum] == true)
-            
+        
+        -- 1. TOMBOL "NONE" (Buat ngehapus semua pilihan)
+        local noneBtn = Instance.new("TextButton")
+        noneBtn.Size = UDim2.new(1, -6, 0, 27)
+        noneBtn.BackgroundColor3 = (next(selectedZones) == nil) and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
+        noneBtn.BackgroundTransparency = (next(selectedZones) == nil) and 0 or 1
+        noneBtn.Text = "None"
+        noneBtn.TextColor3 = (next(selectedZones) == nil) and Color3.fromRGB(28, 28, 34) or Colors.Text
+        noneBtn.Font = Enum.Font.GothamMedium
+        noneBtn.TextSize = 10
+        noneBtn.TextXAlignment = Enum.TextXAlignment.Left
+        noneBtn.AutoButtonColor = false
+        noneBtn.LayoutOrder = 0
+        noneBtn.ZIndex = 102
+        noneBtn.Parent = popupScroll
+        Instance.new("UICorner", noneBtn).CornerRadius = UDim.new(0, 4)
+        Instance.new("UIPadding", noneBtn).PaddingLeft = UDim.new(0, 8)
+
+        noneBtn.MouseButton1Click:Connect(function()
+            table.clear(selectedZones)
+            updateZoneDisplay()
+            refreshZonePopup()
+        end)
+
+        -- 2. TOMBOL NAMA ZONA (Tanpa Centang)
+        for i, zoneName in ipairs(ZONE_NAMES) do
+            local isSelected = selectedZones[i] == true
             local item = Instance.new("TextButton")
             item.Size = UDim2.new(1, -6, 0, 27)
             item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
             item.BackgroundTransparency = isSelected and 0 or 1
-            item.Text = (isSelected and "✓  " or "    ") .. (zoneNum == "None" and "None" or ("Zona " .. zoneNum))
+            item.Text = "    " .. zoneName -- Teks nama zona (tanpa centang)
             item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
             item.Font = Enum.Font.GothamMedium
             item.TextSize = 10
             item.TextXAlignment = Enum.TextXAlignment.Left
             item.AutoButtonColor = false
-            item.LayoutOrder = index
+            item.LayoutOrder = i
             item.ZIndex = 102
             item.Parent = popupScroll
             Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
             Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
 
             item.MouseButton1Click:Connect(function()
-                if zoneNum == "None" then 
-                    table.clear(selectedZones)
-                else 
-                    -- Nyimpennya pakai ANGKA MURNI (contoh: selectedZones[1] = true)
-                    selectedZones[zoneNum] = not selectedZones[zoneNum] or nil 
-                end
+                -- Tetep nyimpen ANGKA (1-18) buat dikirim ke server
+                selectedZones[i] = not selectedZones[i] or nil 
                 updateZoneDisplay()
                 refreshZonePopup()
             end)
