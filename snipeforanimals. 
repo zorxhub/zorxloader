@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (MESIN PENEMBAK v16 - ANTI-BAN & COOLDOWN)
+-- AUTO SNIPE CORE (v17 - ANTI STUN & ANTI BOT)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -3625,9 +3625,9 @@ local function anyRarity()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (TP + COOLDOWN)
+-- LOGIKA PENEMBAKAN (TANPA TP + JEDA ANTI-STUN)
 -- ============================================================
-local function fireAnimal(id, name, pos)
+local function fireAnimal(id, name)
     local R = getRemotes()
     if not R or not id then return end
 
@@ -3644,28 +3644,21 @@ local function fireAnimal(id, name, pos)
         end
     end
 
-    -- Cegah spam (Cooldown 3 frame)
+    -- Cegah spam (Cooldown 3 frame / ~0.05s)
     local last = SNIPE.shotHistory[id]
     if last and (SNIPE.frame - last) < 3 then return end
     SNIPE.shotHistory[id] = SNIPE.frame
 
-    -- TRIK TP: Teleport ke posisi hewan sebentar (biar server kira kita deket)
+    -- Ambil posisi player (ShotFx)
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if hrp and pos and typeof(pos) == "Vector3" then
-        hrp.CFrame = CFrame.new(pos + Vector3.new(0, 5, 0))
-        task.wait(0.05) -- Jeda sebentar biar server update posisi
-    end
-
-    -- Tembak
     local myPos = hrp and hrp.Position or Vector3.new(0,0,0)
+
+    -- Eksekusi Tembak (TANPA TP)
     if R.fx then pcall(function() R.fx:FireServer(myPos) end) end
     pcall(function() R.shoot:FireServer(id, true) end)
     
     print("[SNIPE] 🔫 Nembak:", name, "| ID:", id)
-    
-    -- Kasih napas 0.2 detik biar anti-cheat gak curiga
-    task.wait(0.2)
 end
 
 -- ============================================================
@@ -3682,24 +3675,11 @@ local function connectSpawn()
         for _, arg in ipairs(args) do
             if type(arg) == "table" then
                 if arg.Id and (arg.Name or arg.name) then
-                    -- Ekstrak posisi dari data server (Z, Y, X)
-                    local pos = nil
-                    if arg.Z and arg.Y then
-                        pos = Vector3.new(arg.X or 0, arg.Y, arg.Z)
-                    elseif arg.Position then
-                        pos = arg.Position
-                    end
-                    fireAnimal(arg.Id, arg.Name or arg.name, pos)
+                    fireAnimal(arg.Id, arg.Name or arg.name)
                 else
                     for _, animal in pairs(arg) do
                         if type(animal) == "table" and animal.Id and (animal.Name or animal.name) then
-                            local pos = nil
-                            if animal.Z and animal.Y then
-                                pos = Vector3.new(animal.X or 0, animal.Y, animal.Z)
-                            elseif animal.Position then
-                                pos = animal.Position
-                            end
-                            fireAnimal(animal.Id, animal.Name or animal.name, pos)
+                            fireAnimal(animal.Id, animal.Name or animal.name)
                         end
                     end
                 end
@@ -3735,13 +3715,14 @@ local function startSnipe()
             pcall(function() R.watch:FireServer(zonesArr) end)
             
             tick = tick + 1
-            -- Tiap 5 detik, reset history biar bisa nembak ID yang sama
-            if tick >= 5 then
+            -- Tiap 3 detik, reset history dan kasih jeda panjang (anti-stun)
+            if tick >= 3 then
                 tick = 0
                 SNIPE.shotHistory = {}
+                task.wait(1.5) 
+            else
+                task.wait(1)
             end
-            
-            task.wait(1)
         end
     end)
     
