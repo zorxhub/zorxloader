@@ -3538,12 +3538,12 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (MESIN PENEMBAK + FILTER RARITY & ZONA)
+-- AUTO SNIPE CORE (MESIN PENEMBAK v3 - TANPA HERDLIST)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
-    rarityCache = {}, shotHistory = {}, frame = 0
+    shotHistory = {}, frame = 0
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
@@ -3553,9 +3553,9 @@ local function getRemotes()
     if not rem then return nil end
     local hs = rem:FindFirstChild("HerdShoot")
     local hw = rem:FindFirstChild("HerdWatch")
-    local hl = rem:FindFirstChild("HerdList")
-    if not (hs and hw and hl) then return nil end
-    SNIPE.remotes = { shoot = hs, watch = hw, list = hl }
+    -- HerdList sudah dihapus, kita cuma butuh Shoot & Watch
+    if not (hs and hw) then return nil end
+    SNIPE.remotes = { shoot = hs, watch = hw }
     return SNIPE.remotes
 end
 
@@ -3585,21 +3585,16 @@ local ZONE_DATA = {
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
 
--- MAPPING ANGKA KE RARITY (JIKA GAME KIRIM ANGKA)
 local NUM2R = {
     [0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",
     [7]="Secret",[8]="Ancient",[9]="Divine",[10]="Ethereal",[11]="Eternal",[12]="Cosmic",[13]="Immortal",[14]="Mystery",[15]="Event"
 }
 
--- ============================================================
--- HELPER: PEMBACA NAMA & RARITY (ANTI GAGAL BACA)
--- ============================================================
 local function cleanName(n)
     if not n then return "" end
     n = tostring(n):lower()
     n = n:gsub("%s*#%d+",""):gsub("%s*%(.*%)",""):gsub("%s*%[.*%]","")
-    n = n:gsub("[^a-z0-9]", "") -- Hapus spasi, underscore, strip, dll.
-    return n
+    return n:gsub("[^a-z0-9]", "")
 end
 
 local ANIMAL_RARITY_MAP = {}
@@ -3629,8 +3624,6 @@ local function getAnimalRarity(a)
             end
         end
     end
-    
-    -- Fallback: Baca dari Nama Hewan
     local nameStr = a.Name or a.name or a.AnimalName or a.animalName or ""
     local cName = cleanName(nameStr)
     if ANIMAL_RARITY_MAP[cName] then return ANIMAL_RARITY_MAP[cName] end
@@ -3652,9 +3645,6 @@ local function normalizeZone(z)
     return nil
 end
 
--- ============================================================
--- LOGIKA PENEMBAKAN
--- ============================================================
 local function anyRarity()
     for _, v in pairs(SNIPE.rarities) do if v then return true end end
     return false
@@ -3675,10 +3665,12 @@ local function fireAnimal(id)
     task.defer(function() pcall(function() R.shoot:FireServer(id) end) end)
 end
 
+-- ============================================================
+-- PARSER HERDWATCH (SANGAT PENTING KARENA CUMA PAKE INI)
+-- ============================================================
 local function processAnimal(animal)
     if type(animal) ~= "table" then return end
     local id = animal.Id or animal.id or animal.AnimalId or animal.animalId or animal.UUID or animal.uuid
-    local name = animal.Name or animal.name or animal.AnimalName or animal.animalName
     if not id then return end
     
     local az = animal.Zone or animal._Zone or animal.zone
@@ -3686,9 +3678,11 @@ local function processAnimal(animal)
     
     local isTarget = false
     if azIdx then
+        -- Jika server ngasih tau ini dari zona mana
         isTarget = selectedZones["Zona " .. azIdx] or selectedZones[ZONE_DATA[azIdx].name]
     else
-        -- Jika Zona tidak dikirim server, tembak jika rarity cocok
+        -- Jika server GAK ngasih tau zona, kita cek apakah rarity-nya cocok
+        -- (Karena HerdWatch biasanya cuma ngirim yg spawn di sekitar kita)
         isTarget = true
     end
     
@@ -3706,20 +3700,15 @@ local function connectWatch()
     local R = getRemotes()
     if not R then return end
     watchConnected = true
+    
     R.watch.OnClientEvent:Connect(function(...)
         local args = {...}
         for _, arg in ipairs(args) do
             if type(arg) == "table" then
-                -- Jika 1 hewan
+                -- Format: Tunggal
                 if arg.Id or arg.id or arg.AnimalId or arg.animalId or arg.Name or arg.name then
                     processAnimal(arg)
-                -- Jika list di dalam list
-                elseif arg.Animals or arg.Pets or arg.Data then
-                    local list = arg.Animals or arg.Pets or arg.Data
-                    for _, animal in pairs(list) do
-                        if type(animal) == "table" then processAnimal(animal) end
-                    end
-                -- Jika array of hewan
+                -- Format: List (Array)
                 else
                     for _, animal in pairs(arg) do
                         if type(animal) == "table" then processAnimal(animal) end
@@ -3730,67 +3719,20 @@ local function connectWatch()
     end)
 end
 
-local function getZonesArr()
-    local arr = {}
+local function startSnipe()
+    local count = 0
     for i = 1, 18 do 
         if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then 
-            arr[#arr+1] = i 
+            count = count + 1 
         end 
     end
-    return arr
-end
-
-local function processList(res)
-    if type(res) ~= "table" then return end
-    if res.Animals then res = res.Animals end
-    if res.Pets then res = res.Pets end
-    if res.List then res = res.List end
+    if count == 0 then return false, "Pilih zona dulu!" end
     
-    for _, a in pairs(res) do
-        if type(a) == "table" then
-            local id = a.Id or a.id or a.AnimalId or a.animalId or a.UUID or a.uuid
-            local name = a.Name or a.name or a.AnimalName or a.animalName
-            
-            if id then
-                -- LANGSUNG TEMBAK BERDASARKAN RARITY (KARENA LIST SUDAH DIFILTER OLEH SERVER)
-                local rar = getAnimalRarity(a)
-                if shouldFire(rar) then
-                    fireAnimal(id)
-                end
-            end
-        end
-    end
-end
-
-local function startSnipe()
-    if #getZonesArr() == 0 then return false, "Pilih zona dulu!" end
-    if not getRemotes() then return false, "Remote tidak ada!" end
+    local R = getRemotes()
+    if not R then return false, "Remote HerdShoot/Watch tidak ada!" end
+    
     connectWatch()
     SNIPE.active = true
-    for w = 1, 12 do
-        task.spawn(function()
-            while alive and SNIPE.active do
-                local R = getRemotes()
-                local arr = getZonesArr()
-                if R and #arr > 0 then
-                    local z = arr[math.random(#arr)]
-                    
-                    local ok, res = pcall(function() return R.list:InvokeServer(z) end)
-                    if not (ok and type(res) == "table") then
-                        local name = ZONE_DATA[z] and ZONE_DATA[z].name
-                        if name then
-                            ok, res = pcall(function() return R.list:InvokeServer(name) end)
-                        end
-                    end
-                    
-                    if ok and type(res) == "table" then
-                        processList(res)
-                    end
-                end
-                task.wait(0.05)
-            end
-        end)
-    end
     return true
 end
 
