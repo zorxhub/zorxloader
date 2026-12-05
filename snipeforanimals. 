@@ -3539,11 +3539,13 @@ print("ZORX Hub - FULL FIX Loaded!")
 
 
 -- ============================================================
--- AUTO SNIPE CORE — TEMPEL DI PALING BAWAH
+-- AUTO SNIPE CORE v7 — FIX TOTAL (TEMPEL PALING BAWAH)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
+local Players_ = game:GetService("Players")
+local LocalPlayer_ = Players_.LocalPlayer
 
--- Helper label section (karena createUiOnlySectionLabel tidak ada di script utama)
+-- Helper label (karena createUiOnlySectionLabel tidak ada di file utama)
 local function createUiOnlySectionLabel(name, order)
     local lbl = Instance.new("TextLabel")
     lbl.Size = UDim2.new(1, 0, 0, 16)
@@ -3566,6 +3568,7 @@ local SNIPE = {
     frame = 0,
     watchConn = nil,
     loopThread = nil,
+    debug = true,
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
@@ -3666,46 +3669,89 @@ local function shouldFire(rar)
 end
 
 -- ============================================================
--- FIRE ANIMAL
+-- FIRE ANIMAL — FIX TOTAL (posisi PLAYER, bukan hewan)
 -- ============================================================
-local function fireAnimal(id, pos)
+local function getPlayerPos()
+    local char = LocalPlayer_.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp then return hrp.Position end
+    return Vector3.new(0, 0, 0)
+end
+
+local function fireAnimal(id)
     local R = getRemotes()
     if not R or not id then return end
+
     local last = SNIPE.shotHistory[id]
     if last and (SNIPE.frame - last) < 3 then return end
     SNIPE.shotHistory[id] = SNIPE.frame
 
-    if R.fx and pos and typeof(pos) == "Vector3" then
-        pcall(function() R.fx:FireServer(pos) end)
+    local myPos = getPlayerPos()
+
+    -- 1. ShotFx dulu — posisi PLAYER (anti-cheat bypass, sesuai script asli)
+    if R.fx then
+        pcall(function() R.fx:FireServer(myPos) end)
+        if SNIPE.debug then
+            print("[SNIPE] ShotFx ->", myPos)
+        end
     end
 
+    -- 2. HerdShoot — ID hewan + true
     pcall(function() R.shoot:FireServer(id, true) end)
+    if SNIPE.debug then
+        print("[SNIPE] HerdShoot ->", id)
+    end
 end
 
 -- ============================================================
--- PARSER HERDWATCH
+-- PARSER HERDWATCH — FLEKSIBEL (support banyak format)
 -- ============================================================
 local function processAnimal(animal)
     if type(animal) ~= "table" then return end
+
     local id = animal.Id or animal.id or animal.AnimalId or animal.animalId
             or animal.UUID or animal.uuid
-            or (type(animal[1]) == "number" and animal[1])
+            or animal[1] and type(animal[1]) == "number" and animal[1]
     if not id then return end
-    local pos = animal.Position or animal.position or animal.pos or animal.Location
-    if type(animal[2]) == "string" and not animal.Name then animal.Name = animal[2] end
-    if type(animal[3]) == "Vector3" and not pos then pos = animal[3] end
+
+    -- Kadang server kirim {id, name, {rarity...}} atau {id, {Name=...}}
+    if not animal.Name then
+        if type(animal[2]) == "string" then animal.Name = animal[2]
+        elseif type(animal[2]) == "table" then
+            for k, v in pairs(animal[2]) do animal[k] = v end
+            animal[2] = nil
+        end
+    end
+    if type(animal[3]) == "string" and not animal.Name then animal.Name = animal[3] end
+
     local rar = getAnimalRarity(animal)
     if shouldFire(rar) then
-        fireAnimal(id, pos)
+        fireAnimal(id)
     end
 end
 
 local function connectWatch()
     if SNIPE.watchConn then return end
     local R = getRemotes()
-    if not R then return end
+    if not R then 
+        warn("[SNIPE] ❌ Remote tidak ditemukan!")
+        return 
+    end
+
+    if SNIPE.debug then
+        print("[SNIPE] 🔌 Connect ke HerdWatch...")
+    end
+
     SNIPE.watchConn = R.watch.OnClientEvent:Connect(function(...)
         local args = {...}
+        
+        if SNIPE.debug and #args > 0 then
+            print("[SNIPE] 📩 Data masuk | argCount:", #args)
+            for i, v in ipairs(args) do
+                print("  ["..i.."]", typeof(v), v)
+            end
+        end
+
         if #args == 1 and type(args[1]) == "table" then
             local tbl = args[1]
             if tbl.Id or tbl.id or tbl.AnimalId or (tbl[1] and type(tbl[1]) == "number") then
@@ -3726,12 +3772,17 @@ local function connectWatch()
             if a.Id then processAnimal(a) end
         end
     end)
+
+    if SNIPE.debug then
+        print("[SNIPE] ✅ Connected!")
+    end
 end
 
 local function disconnectWatch()
     if SNIPE.watchConn then
         SNIPE.watchConn:Disconnect()
         SNIPE.watchConn = nil
+        print("[SNIPE] 🔌 Disconnected")
     end
 end
 
@@ -3754,15 +3805,23 @@ local function updateHerdWatch()
     local arr = buildZonesArray()
     if #arr > 0 then
         pcall(function() R.watch:FireServer(arr) end)
+        if SNIPE.debug then
+            print("[SNIPE] 📡 HerdWatch subscribe ->", table.concat(arr, ", "))
+        end
     end
 end
 
 local function startSnipe()
     if #buildZonesArray() == 0 then return false, "Pilih zona dulu!" end
     local R = getRemotes()
-    if not R then return false, "Remote HerdShoot/Watch tidak ada!" end
+    if not R then return false, "Remote tidak ada!" end
+    
     connectWatch()
     SNIPE.active = true
+    
+    -- Kirim subscribe pertama
+    updateHerdWatch()
+    
     if SNIPE.loopThread then task.cancel(SNIPE.loopThread) end
     SNIPE.loopThread = task.spawn(function()
         while SNIPE.active do
@@ -3770,6 +3829,7 @@ local function startSnipe()
             task.wait(1)
         end
     end)
+    
     return true
 end
 
@@ -4192,3 +4252,5 @@ end
 -- DAFTARKAN TOMBOL SNIPER
 -- ============================================================
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
+
+print("[SNIPE] ✅ Script Sniper loaded! Buka tab Sniper di sidebar.")
