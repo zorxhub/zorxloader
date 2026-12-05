@@ -4249,19 +4249,23 @@ end
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
 
 --============================================================
--- TAB MISC - PASANG PALING BAWAH SCRIPT
+-- TAB "ZorxMISC" - PASANG PALING BAWAH SCRIPT
 -- (tempel SETELAH baris createSidebarButton("Sniper", ...))
 --
--- Tidak membuat UI baru. Tab Misc masuk ke sidebar hub yang sudah ada,
--- tepat di bawah tab Sniper, memakai helper milik hub:
+-- Tab BARU di sidebar hub yang sudah ada, tepat di bawah tab Sniper.
+-- Tidak membuat UI baru dan tidak mengubah tab Misc yang lama.
+-- Memakai helper milik hub:
 --   clearContent, createSidebarButton, createUiOnlySectionLabel,
 --   createUiOnlyToggle, createUiOnlyDropdown, SidebarButtonContainer,
 --   sidebarButtons, uiOnlyToggles, uiOnlySelections, FeatureHooks
 --
+-- Isi tab sama persis dengan Misc: 6 toggle ON/OFF + Select Pet To Sell.
+-- State dan hook memakai key yang sama dengan tab Misc (autoBuyWeapon, dst),
+-- jadi ON/OFF di dua tab ini selalu sinkron dan memanggil hook yang sama.
+--
 -- Dibungkus task.spawn supaya:
 --   * tidak menambah variabel `local` di level atas script (batas 200)
 --   * kalau ada eror, script induk tidak ikut mati
--- Kalau tab "Misc" sudah ada di sidebar, yang lama diganti (tidak dobel).
 --============================================================
 task.spawn(function()
     -- Pastikan helper hub memang ada (kalau tidak, kasih pesan jelas)
@@ -4269,17 +4273,18 @@ task.spawn(function()
         and createUiOnlyToggle and createUiOnlyDropdown
         and SidebarButtonContainer and sidebarButtons
         and uiOnlyToggles and uiOnlySelections) then
-        warn("[Misc] Helper hub tidak ditemukan. Pasang kode ini paling bawah script hub, setelah tab Sniper.")
+        warn("[ZorxMISC] Helper hub tidak ditemukan. Pasang kode ini paling bawah script hub, setelah tab Sniper.")
         return
     end
 
-    -- Hapus tab Misc lama kalau sudah ada, supaya tidak dobel
-    local oldMisc = SidebarButtonContainer:FindFirstChild("Misc")
-    if oldMisc then
+    -- Kalau script dijalankan ulang, hapus tombol ZorxMISC lama (supaya tidak dobel).
+    -- Tab Misc yang lama TIDAK disentuh.
+    local oldTab = SidebarButtonContainer:FindFirstChild("ZorxMISC")
+    if oldTab then
         for i = #sidebarButtons, 1, -1 do
-            if sidebarButtons[i] == oldMisc then table.remove(sidebarButtons, i) end
+            if sidebarButtons[i] == oldTab then table.remove(sidebarButtons, i) end
         end
-        oldMisc:Destroy()
+        oldTab:Destroy()
     end
 
     -- State + hook per fitur (dibuat kalau belum ada, yang sudah ada tidak ditimpa)
@@ -4297,12 +4302,12 @@ task.spawn(function()
     end
 
     -- ============================================================
-    -- PANEL MISC (SAMA PERSIS DENGAN ASLINYA)
+    -- PANEL ZorxMISC (ISI SAMA PERSIS DENGAN TAB MISC)
     -- ============================================================
-    local function loadMiscPanel()
+    local function loadZorxMiscPanel()
         clearContent()
         local order = 1
-        createUiOnlySectionLabel("Misc", order); order += 1
+        createUiOnlySectionLabel("ZorxMISC", order); order += 1
 
         -- Setiap baris mempunyai key/ID card dan hook ON/OFF masing-masing.
         local miscItems = {
@@ -4327,6 +4332,7 @@ task.spawn(function()
         end
     end
 
-    -- Daftarkan tombol Misc (order 2 = tepat di bawah Sniper/About yang order 1)
-    createSidebarButton("Misc", 2, "112245774650566", loadMiscPanel)
+    -- Daftarkan tab ZorxMISC (order 2 = tepat di bawah Sniper/About yang order 1,
+    -- di atas tab Misc lama yang order 3)
+    createSidebarButton("ZorxMISC", 2, "112245774650566", loadZorxMiscPanel)
 end)
