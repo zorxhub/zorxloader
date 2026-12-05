@@ -3548,8 +3548,9 @@ local LocalPlayer = game.Players.LocalPlayer
 selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN (boleh diubah) =====
-local SHOT_DELAY     = 1   -- jeda antar tembakan (detik), anti-ban
-local WATCH_INTERVAL = 1   -- interval kirim HerdWatch (detik), coba 2-4 kalau mau tes
+local DEBUG          = false -- true = tampilkan log tiap tembakan di console
+local SHOT_DELAY     = 0.7   -- jeda antar tembakan (detik), 1 = paling aman
+local WATCH_INTERVAL = 0.5   -- interval kirim HerdWatch (detik)
 local STALE_AFTER    = 8   -- target di antrian lebih lama dari ini dibuang (detik)
 local RETRY_AFTER    = 5   -- ID yang sama boleh ditembak ulang setelah ini (detik)
 
@@ -3697,7 +3698,7 @@ local function processFiringQueue()
                         pcall(function() R.shoot:FireServer(target.id, true) end)
                         lastShot[target.id] = os.clock()
 
-                        print("[SNIPE] 🔫", target.name, "| ID:", target.id, "| sisa antrian:", #firingQueue)
+                        if DEBUG then print("[SNIPE] 🔫", target.name, "| nunggu:", string.format("%.1f", os.clock() - target.t), "| sisa antrian:", #firingQueue) end
 
                         -- JEDA ANTI-BAN
                         task.wait(SHOT_DELAY)
