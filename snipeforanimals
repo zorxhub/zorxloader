@@ -3538,12 +3538,12 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE (ULTRA FAST v2 - INSTANT ZONE SWITCH)
+-- AUTO SNIPE CORE (TRUE FAST MODE - BATCH QUEUE)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
     active = false, remotes = nil,
-    shotHistory = {}, workerQueue = {}, workerIndex = 1
+    shotHistory = {}, batchQueue = {}, batchSet = {}
 }
 
 -- DAFTAR NAMA ZONA
@@ -3564,19 +3564,38 @@ local function getRemotes()
     return SNIPE.remotes
 end
 
--- FUNGSI TEMBAK (Minimal Delay + Multi-Tap)
-local function fireAnimal(id)
-    local R = getRemotes()
-    if not R or not id then return end
+-- ============================================================
+-- SISTEM ANTREAN TEMBAK (ANTI-LAG & INSTAN)
+-- ============================================================
+local function queueFire(id)
+    if not id or SNIPE.batchSet[id] then return end
     local last = SNIPE.shotHistory[id]
-    if last and (tick() - last) < 0.02 then return end 
-    SNIPE.shotHistory[id] = tick()
+    -- Cooldown 0.5 detik per hewan biar server ga curiga
+    if last and (tick() - last) < 0.5 then return end 
     
-    -- Triple Fire (Non-blocking)
-    R.shoot:FireServer(id)
-    R.shoot:FireServer(id)
-    task.defer(function() R.shoot:FireServer(id) end)
+    SNIPE.batchSet[id] = true
+    table.insert(SNIPE.batchQueue, id)
 end
+
+local function flushBatch()
+    if #SNIPE.batchQueue == 0 then return end
+    local R = getRemotes()
+    if not R then return end
+    
+    -- Tembak semua antrean secara instan
+    for _, id in ipairs(SNIPE.batchQueue) do
+        SNIPE.batchSet[id] = nil
+        SNIPE.shotHistory[id] = tick()
+        R.shoot:FireServer(id)
+        R.shoot:FireServer(id) -- Double tap
+    end
+    table.clear(SNIPE.batchQueue)
+end
+
+-- Proses tembakan setiap frame (Sangat cepat)
+RunService.Heartbeat:Connect(function()
+    if SNIPE.active then flushBatch() end
+end)
 
 local watchConnected = false
 local function connectWatch()
@@ -3593,6 +3612,7 @@ local function connectWatch()
                         local azRaw = animal.Zone or animal._Zone
                         local azNum = nil
                         
+                        -- Konversi cerdas (Angka / Teks / Nama)
                         if type(azRaw) == "number" then
                             azNum = azRaw
                         elseif type(azRaw) == "string" then
@@ -3607,8 +3627,9 @@ local function connectWatch()
                             end
                         end
 
+                        -- Masukin ke antrean tembak
                         if not azNum or selectedZones[azNum] then
-                            fireAnimal(animal.Id) 
+                            queueFire(animal.Id) 
                         end
                     end
                 end
@@ -3625,7 +3646,7 @@ local function getZonesArr()
     return arr
 end
 
--- KIRIM WATCH (FORMAT PERSIS REMOTE SPY)
+-- FUNGSI WATCH (FORMAT PERSIS REMOTE SPY)
 local function subscribeWatch()
     local R = getRemotes()
     if not R then return end
@@ -3638,46 +3659,37 @@ local function subscribeWatch()
     end)
 end
 
--- Round Robin Biar Cepet Pindah Zona
-local function getNextZone()
-    local arr = getZonesArr()
-    if #arr == 0 then return nil end
-    local z = arr[SNIPE.workerIndex % #arr + 1]
-    SNIPE.workerIndex = SNIPE.workerIndex + 1
-    return z
-end
-
 local function startSnipe()
     if #getZonesArr() == 0 then return false, "Pilih zona dulu!" end
     if not getRemotes() then return false, "Remote tidak ada!" end
     
     connectWatch()
     SNIPE.active = true
-    SNIPE.shotHistory = {}
-    SNIPE.workerIndex = 1
+    table.clear(SNIPE.shotHistory)
+    table.clear(SNIPE.batchQueue)
+    table.clear(SNIPE.batchSet)
+    
     subscribeWatch()
     
-    -- 25 WORKER SUPER CEPAT
-    for w = 1, 25 do
+    -- Hanya 6 Worker, tapi sistem antrean tembaknya yang ngebut
+    for w = 1, 6 do
         task.spawn(function()
             while alive and SNIPE.active do
                 local R = getRemotes()
-                local z = getNextZone()
-                
-                if R and z then
-                    -- InvokeServer tanpa nge-block worker lain
-                    task.spawn(function()
-                        local ok, res = pcall(function() return R.list:InvokeServer(z) end)
-                        if ok and type(res) == "table" then
-                            for _, a in ipairs(res) do
-                                if a and a.Id and a.Name then
-                                    fireAnimal(a.Id)
-                                end
+                local arrZones = getZonesArr()
+                if R and #arrZones > 0 then
+                    local z = arrZones[math.random(#arrZones)]
+                    
+                    local ok, res = pcall(function() return R.list:InvokeServer(z) end)
+                    if ok and type(res) == "table" then
+                        for _, a in ipairs(res) do
+                            if a and a.Id then
+                                queueFire(a.Id)
                             end
                         end
-                    end)
+                    end
                 end
-                RunService.Heartbeat:Wait() -- Lebih cepat dari task.wait()
+                task.wait(0.05) -- Delay 50ms sangat aman
             end
         end)
     end
@@ -3686,7 +3698,9 @@ end
 
 local function stopSnipe()
     SNIPE.active = false
-    SNIPE.shotHistory = {}
+    table.clear(SNIPE.shotHistory)
+    table.clear(SNIPE.batchQueue)
+    table.clear(SNIPE.batchSet)
     local R = getRemotes()
     if R then pcall(function() R.watch:FireServer(unpack({ {} })) end) end
 end
@@ -3815,7 +3829,7 @@ local function loadSniperPanel()
             dropBox.Text = tostring(#selectedIndices) .. " Zona dipilih"
         end
         
-        -- INSTANT SWITCH: Kalau auto snipe nyala, langsung re-subscribe
+        -- INSTANT SWITCH: Kalau lagi nyala, langsung update Watch pas ganti zona
         if SNIPE.active then
             subscribeWatch()
         end
@@ -3908,7 +3922,7 @@ local function loadSniperPanel()
     titleLabel.Size = UDim2.new(1, -62, 0, 16)
     titleLabel.Position = UDim2.new(0, 10, 0, 6)
     titleLabel.BackgroundTransparency = 1
-    titleLabel.Text = "Auto Snipe (Ultra Fast)"
+    titleLabel.Text = "Auto Snipe (True Fast)"
     titleLabel.TextColor3 = Colors.Text
     titleLabel.Font = Enum.Font.GothamSemibold
     titleLabel.TextSize = 11
@@ -3920,7 +3934,7 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = SNIPE.active and "AKTIF (25 Worker)" or "Hook Auto Snipe terpisah"
+    descLabel.Text = SNIPE.active and "AKTIF (Batch Mode)" or "Hook Auto Snipe terpisah"
     descLabel.TextColor3 = SNIPE.active and Color3.fromRGB(100, 255, 150) or Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
@@ -3966,7 +3980,7 @@ local function loadSniperPanel()
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
-            descLabel.Text = "AKTIF (Ultra Fast)"
+            descLabel.Text = "AKTIF (True Fast)"
             descLabel.TextColor3 = Color3.fromRGB(100, 255, 150)
         else
             stopSnipe()
