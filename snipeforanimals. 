@@ -3538,22 +3538,17 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE CORE — STYLE PERSIS FARM PANEL
--- Butuh helper dari main script: clearContent, createUiOnlySectionLabel,
--- createUiOnlyToggle, callFeatureHook, registerBorder, selectedZones,
--- Scroll, PopupLayer, Colors, ThemeColors, ActiveTheme
+-- AUTO SNIPE CORE (MESIN PENEMBAK + FILTER RARITY)
 -- ============================================================
 local SR_Services = game:GetService("ReplicatedStorage")
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
-    rarityCache = {}, shotHistory = {}, frame = 0, fired = 0
+    rarityCache = {}, shotHistory = {}, frame = 0
 }
 RunService.Heartbeat:Connect(function() SNIPE.frame = SNIPE.frame + 1 end)
 
 local function getRemotes()
-    local c = SNIPE.remotes
-    if c and c.shoot.Parent and c.watch.Parent and c.list.Parent then return c end
-    SNIPE.remotes = nil
+    if SNIPE.remotes then return SNIPE.remotes end
     local rem = SR_Services:FindFirstChild("Remotes")
     if not rem then return nil end
     local hs = rem:FindFirstChild("HerdShoot")
@@ -3565,157 +3560,83 @@ local function getRemotes()
 end
 
 -- ============================================================
--- ZONE DATA (18 ZONE + HEWAN)
+-- DATA ZONA & RARITY (UNTUK FILTER NAMA HEWAN)
 -- ============================================================
 local ZONE_DATA = {
-    [1] = { name = "Farm", rarities = {
-        Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
-    [2] = { name = "Forest", rarities = {
-        Common={"Mushroom Man","Fox"}, Uncommon={"Owl","Deer","Boar"}, Rare={"Bear","Moose"}, Epic={"Forest Stag"} }},
-    [3] = { name = "Savanna", rarities = {
-        Common={"Meerkat"}, Uncommon={"Zebra","Hyena","Rhino"}, Rare={"Rhino Guard","Giraffe"}, Epic={"Lion","Elephant"} }},
-    [4] = { name = "Jungle", rarities = {
-        Uncommon={"Monkey","Sloth","Tapir"}, Rare={"Tiki Man","Jaguar"}, Epic={"Gorilla","Peacock Emperor"}, Legendary={"Feathered Serpent"} }},
-    [5] = { name = "Desert", rarities = {
-        Uncommon={"Fennec","Vulture"}, Rare={"Mummy","Cobra"}, Epic={"Mummy Croc","Sandworm"}, Legendary={"Scorpion King","Anubis"} }},
-    [6] = { name = "Snow", rarities = {
-        Uncommon={"Walrus"}, Rare={"Snowman","Polar Bear"}, Epic={"Mammoth","Sabertooth"}, Legendary={"Wendigo","Glacier Bear"}, Mythic={"Yeti"} }},
-    [7] = { name = "Swamp", rarities = {
-        Rare={"Troll","Anaconda"}, Epic={"Crocodile","Plague Doctor"}, Legendary={"Witch","Swamp Thing"}, Mythic={"Basilisk","Bone Centipede"} }},
-    [8] = { name = "Ocean", rarities = {
-        Rare={"Dolphin"}, Epic={"Orca","Whale"}, Legendary={"Coral Whale","Sea Serpent"}, Mythic={"Star Jelly","Ghost Pirate"}, Secret={"World Serpent"} }},
-    [9] = { name = "Deep Sea", rarities = {
-        Epic={"Pufferfish","Anglerfish"}, Legendary={"Shark","Narwhal"}, Mythic={"Sea King","Void Angler"}, Secret={"Kraken","Leviathan"} }},
-    [10] = { name = "Dino", rarities = {
-        Epic={"Raptor"}, Legendary={"Triceratops","Stegosaurus"}, Mythic={"Stego Fortress","Bone Chief"}, Secret={"Pterodactyl","T-Rex"}, Ancient={"Brachiosaurus"} }},
-    [11] = { name = "Circus", rarities = {
-        Legendary={"Jack-in-the-Box","Circus Seal"}, Mythic={"Boxer Kangaroo","Jester Monkey"}, Secret={"Strongman Gorilla","Clown Lion"}, Ancient={"Puppet Master","Balloon Hydra"} }},
-    [12] = { name = "Spooky", rarities = {
-        Legendary={"Skeleton Horse"}, Mythic={"Werewolf","Skeleton King"}, Secret={"Headless Horseman","Spider Queen"}, Ancient={"Bone Dragon"}, Divine={"Vampire","Nightmare"} }},
-    [13] = { name = "Volcano", rarities = {
-        Mythic={"Lava Bull","Volcano Turtle"}, Secret={"Lava Titan","Fire Demon"}, Ancient={"Demon Bull","Hellhound"}, Divine={"Magma Dragon","Demon King"} }},
-    [14] = { name = "Sakura", rarities = {
-        Mythic={"Mountain Ram"}, Secret={"Paper Tiger","Samurai"}, Ancient={"Lucky Cat","Hoard Dragon"}, Divine={"Kirin","Kitsune"}, Ethereal={"Cloud Dragon"} }},
-    [15] = { name = "Robot City", rarities = {
-        Secret={"Drill Mole","UFO Cow"}, Ancient={"Saw Mantis","Rocket Rhino"}, Divine={"Mecha Gorilla","Mecha Rex"}, Ethereal={"Clockwork Owl","Laser Shark"} }},
-    [16] = { name = "Kingdom", rarities = {
-        Secret={"War Boar"}, Ancient={"Fenrir","Unicorn"}, Divine={"Wyvern","Dragon"}, Ethereal={"Chick Emperor","Dragon Knight"}, Cosmic={"Shadow Dragon"} }},
-    [17] = { name = "Myth", rarities = {
-        Ancient={"Centaur","Griffin"}, Divine={"Minotaur","Cerberus"}, Ethereal={"Hydra","Pegasus"}, Cosmic={"Three-Headed Dragon","Thunder Dragon"} }},
-    [18] = { name = "Alien Planet", rarities = {
-        Ancient={"Float Beast"}, Divine={"Alien Hound","Hammer Raptor"}, Ethereal={"Six-Arm Ape","Nebula Ray"}, Cosmic={"Acid Rex","Plasma Dragon"}, Eternal={"Antenna Elk"} }},
+    [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
+    [2] = { name = "Forest", rarities = { Common={"Mushroom Man","Fox"}, Uncommon={"Owl","Deer","Boar"}, Rare={"Bear","Moose"}, Epic={"Forest Stag"} }},
+    [3] = { name = "Savanna", rarities = { Common={"Meerkat"}, Uncommon={"Zebra","Hyena","Rhino"}, Rare={"Rhino Guard","Giraffe"}, Epic={"Lion","Elephant"} }},
+    [4] = { name = "Jungle", rarities = { Uncommon={"Monkey","Sloth","Tapir"}, Rare={"Tiki Man","Jaguar"}, Epic={"Gorilla","Peacock Emperor"}, Legendary={"Feathered Serpent"} }},
+    [5] = { name = "Desert", rarities = { Uncommon={"Fennec","Vulture"}, Rare={"Mummy","Cobra"}, Epic={"Mummy Croc","Sandworm"}, Legendary={"Scorpion King","Anubis"} }},
+    [6] = { name = "Snow", rarities = { Uncommon={"Walrus"}, Rare={"Snowman","Polar Bear"}, Epic={"Mammoth","Sabertooth"}, Legendary={"Wendigo","Glacier Bear"}, Mythic={"Yeti"} }},
+    [7] = { name = "Swamp", rarities = { Rare={"Troll","Anaconda"}, Epic={"Crocodile","Plague Doctor"}, Legendary={"Witch","Swamp Thing"}, Mythic={"Basilisk","Bone Centipede"} }},
+    [8] = { name = "Ocean", rarities = { Rare={"Dolphin"}, Epic={"Orca","Whale"}, Legendary={"Coral Whale","Sea Serpent"}, Mythic={"Star Jelly","Ghost Pirate"}, Secret={"World Serpent"} }},
+    [9] = { name = "Deep Sea", rarities = { Epic={"Pufferfish","Anglerfish"}, Legendary={"Shark","Narwhal"}, Mythic={"Sea King","Void Angler"}, Secret={"Kraken","Leviathan"} }},
+    [10] = { name = "Dino", rarities = { Epic={"Raptor"}, Legendary={"Triceratops","Stegosaurus"}, Mythic={"Stego Fortress","Bone Chief"}, Secret={"Pterodactyl","T-Rex"}, Ancient={"Brachiosaurus"} }},
+    [11] = { name = "Circus", rarities = { Legendary={"Jack-in-the-Box","Circus Seal"}, Mythic={"Boxer Kangaroo","Jester Monkey"}, Secret={"Strongman Gorilla","Clown Lion"}, Ancient={"Puppet Master","Balloon Hydra"} }},
+    [12] = { name = "Spooky", rarities = { Legendary={"Skeleton Horse"}, Mythic={"Werewolf","Skeleton King"}, Secret={"Headless Horseman","Spider Queen"}, Ancient={"Bone Dragon"}, Divine={"Vampire","Nightmare"} }},
+    [13] = { name = "Volcano", rarities = { Mythic={"Lava Bull","Volcano Turtle"}, Secret={"Lava Titan","Fire Demon"}, Ancient={"Demon Bull","Hellhound"}, Divine={"Magma Dragon","Demon King"} }},
+    [14] = { name = "Sakura", rarities = { Mythic={"Mountain Ram"}, Secret={"Paper Tiger","Samurai"}, Ancient={"Lucky Cat","Hoard Dragon"}, Divine={"Kirin","Kitsune"}, Ethereal={"Cloud Dragon"} }},
+    [15] = { name = "Robot City", rarities = { Secret={"Drill Mole","UFO Cow"}, Ancient={"Saw Mantis","Rocket Rhino"}, Divine={"Mecha Gorilla","Mecha Rex"}, Ethereal={"Clockwork Owl","Laser Shark"} }},
+    [16] = { name = "Kingdom", rarities = { Secret={"War Boar"}, Ancient={"Fenrir","Unicorn"}, Divine={"Wyvern","Dragon"}, Ethereal={"Chick Emperor","Dragon Knight"}, Cosmic={"Shadow Dragon"} }},
+    [17] = { name = "Myth", rarities = { Ancient={"Centaur","Griffin"}, Divine={"Minotaur","Cerberus"}, Ethereal={"Hydra","Pegasus"}, Cosmic={"Three-Headed Dragon","Thunder Dragon"} }},
+    [18] = { name = "Alien Planet", rarities = { Ancient={"Float Beast"}, Divine={"Alien Hound","Hammer Raptor"}, Ethereal={"Six-Arm Ape","Nebula Ray"}, Cosmic={"Acid Rex","Plasma Dragon"}, Eternal={"Antenna Elk"} }},
 }
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
-local RARITY_COLORS = {
-    Common=Color3.fromRGB(180,180,180), Uncommon=Color3.fromRGB(80,220,120),
-    Rare=Color3.fromRGB(80,160,255), Epic=Color3.fromRGB(180,80,255),
-    Legendary=Color3.fromRGB(255,200,60), Mythic=Color3.fromRGB(255,100,100),
-    Secret=Color3.fromRGB(255,80,180), Ancient=Color3.fromRGB(200,140,80),
-    Divine=Color3.fromRGB(255,240,140), Ethereal=Color3.fromRGB(180,120,255),
-    Eternal=Color3.fromRGB(140,240,255), Cosmic=Color3.fromRGB(120,80,255),
-    Immortal=Color3.fromRGB(255,60,60), Mystery=Color3.fromRGB(160,100,255),
-    Event=Color3.fromRGB(255,140,40),
-}
 
-local ANIMAL_RARITY_MAP, ZONE_NAME_TO_INDEX = {}, {}
-do
-    for i, zone in pairs(ZONE_DATA) do
-        ZONE_NAME_TO_INDEX[zone.name:lower()] = i
-        for rar, list in pairs(zone.rarities) do
-            for _, n in ipairs(list) do ANIMAL_RARITY_MAP[n:lower()] = rar end
+-- Helper untuk mendeteksi rarity hewan
+local ANIMAL_RARITY_MAP = {}
+for _, zone in pairs(ZONE_DATA) do
+    for rar, list in pairs(zone.rarities) do
+        for _, name in ipairs(list) do
+            ANIMAL_RARITY_MAP[name:lower()] = rar
         end
     end
 end
 
-local NUM2R = {[0]="Common",[1]="Common",[2]="Uncommon",[3]="Rare",[4]="Epic",[5]="Legendary",[6]="Mythic",[7]="Secret",[8]="Ancient",[9]="Divine",[10]="Ethereal",[11]="Eternal",[12]="Cosmic",[13]="Immortal",[14]="Mystery",[15]="Event"}
-local function norm(s)
-    if s == nil then return nil end
-    if type(s) == "number" then return NUM2R[s] end
-    s = tostring(s):lower():gsub("%s+","")
-    if s == "" then return nil end
-    if s:find("immortal") then return "Immortal" end
-    if s:find("ethereal") then return "Ethereal" end
-    if s:find("eternal") then return "Eternal" end
-    if s:find("cosmic") then return "Cosmic" end
-    if s:find("divine") then return "Divine" end
-    if s:find("ancient") then return "Ancient" end
-    if s:find("secret") then return "Secret" end
-    if s:find("myster") then return "Mystery" end
-    if s:find("mythic") then return "Mythic" end
-    if s:find("legend") then return "Legendary" end
-    if s:find("epic") then return "Epic" end
-    if s:find("uncommon") then return "Uncommon" end
-    if s:find("rare") then return "Rare" end
-    if s:find("event") then return "Event" end
-    if s:find("common") then return "Common" end
-    return nil
-end
-
-local FIELDS = {"Rarity","_Rarity","RarityName","Tier","_Tier","Grade","Rank","Type","Quality","rarity","tier","grade","rank"}
 local function cleanName(n)
-    n = tostring(n):lower()
-    n = n:gsub("%s*#%d+",""):gsub("%s*%(.*%)",""):gsub("%s*%[.*%]","")
+    n = tostring(n):lower():gsub("%s*#%d+",""):gsub("%s*%(.*%)",""):gsub("%s*%[.*%]","")
     return n:gsub("^%s+",""):gsub("%s+$","")
 end
-local function matchRarityByName(name)
-    if not name then return nil end
-    local c = cleanName(name)
-    if ANIMAL_RARITY_MAP[c] then return ANIMAL_RARITY_MAP[c] end
-    for k, v in pairs(ANIMAL_RARITY_MAP) do
-        if c == k or c:find(k, 1, true) then return v end
-    end
-    return nil
-end
+
 local function getAnimalRarity(a)
-    if type(a) ~= "table" and typeof(a) ~= "Instance" then return "Common" end
-    for _, f in ipairs(FIELDS) do
-        local ok, v = pcall(function() return a[f] end)
-        if ok and v ~= nil and v ~= "" then
+    local fields = {"Rarity","_Rarity","RarityName","Tier","_Tier","Grade","Rank","Type"}
+    for _, f in ipairs(fields) do
+        local v = a[f]
+        if v and v ~= "" then
             if type(v) == "table" then v = v.Name or v.Value end
-            local n = norm(v); if n then return n end
+            if type(v) == "string" then
+                local norm = v:lower():gsub("%s+","")
+                for _, r in ipairs(RARITY_LIST) do
+                    if norm:find(r:lower()) then return r end
+                end
+            end
         end
     end
-    if typeof(a) == "Instance" then
-        for _, f in ipairs(FIELDS) do
-            local v = a:GetAttribute(f)
-            if v then local n = norm(v); if n then return n end end
-        end
+    local cName = cleanName(a.Name or "")
+    for k, r in pairs(ANIMAL_RARITY_MAP) do
+        if cName == k or cName:find(k, 1, true) then return r end
     end
-    local name = a.Name or (type(a) == "table" and a._Name)
-    local byName = matchRarityByName(name)
-    if byName then return byName end
     return "Common"
 end
 
--- ⚠️ WAJIB: selectedZones pakai key string "Zona N"
-local function isZoneSelected(az)
-    if az == nil then return true end
-    if type(az) == "number" then return selectedZones["Zona " .. az] == true end
-    local idx = ZONE_NAME_TO_INDEX[tostring(az):lower()]
-    if idx then return selectedZones["Zona " .. idx] == true end
-    return false
-end
-local function getZonesArr()
-    local a = {}
-    for i = 1, 18 do if selectedZones["Zona " .. i] then a[#a+1] = i end end
-    return a
-end
 local function anyRarity()
     for _, v in pairs(SNIPE.rarities) do if v then return true end end
     return false
 end
-local function shouldFire(r)
-    if not anyRarity() then return true end
-    return SNIPE.rarities[r] == true
+
+local function shouldFire(rar)
+    if not anyRarity() then return true end -- Jika tidak ada rarity dipilih, tembak semua
+    return SNIPE.rarities[rar] == true
 end
 
 local function fireAnimal(id)
-    local R = getRemotes(); if not R or not id then return end
+    local R = getRemotes()
+    if not R or not id then return end
     local last = SNIPE.shotHistory[id]
     if last and (SNIPE.frame - last) < 3 then return end
     SNIPE.shotHistory[id] = SNIPE.frame
-    SNIPE.fired = SNIPE.fired + 1
     pcall(function() R.shoot:FireServer(id); R.shoot:FireServer(id) end)
     task.defer(function() pcall(function() R.shoot:FireServer(id) end) end)
 end
@@ -3723,19 +3644,25 @@ end
 local watchConnected = false
 local function connectWatch()
     if watchConnected then return end
-    local R = getRemotes(); if not R then return end
+    local R = getRemotes()
+    if not R then return end
     watchConnected = true
     R.watch.OnClientEvent:Connect(function(...)
-        for i = 1, select('#', ...) do
-            local arg = select(i, ...)
+        for _, arg in ipairs({...}) do
             if type(arg) == "table" then
                 for _, animal in pairs(arg) do
                     if type(animal) == "table" and animal.Id then
                         local az = animal.Zone or animal._Zone
-                        if isZoneSelected(az) then
-                            local rar = SNIPE.rarityCache[animal.Id] or getAnimalRarity(animal)
-                            SNIPE.rarityCache[animal.Id] = rar
-                            if shouldFire(rar) then fireAnimal(animal.Id) end
+                        local azStr = "Zona " .. tostring(az)
+                        local nameStr = ZONE_DATA[az] and ZONE_DATA[az].name
+                        
+                        local isZoneSelected = (not az) or selectedZones[azStr] or (nameStr and selectedZones[nameStr])
+                        
+                        if isZoneSelected then
+                            local rar = getAnimalRarity(animal)
+                            if shouldFire(rar) then
+                                fireAnimal(animal.Id)
+                            end
                         end
                     end
                 end
@@ -3744,41 +3671,41 @@ local function connectWatch()
     end)
 end
 
+local function getZonesArr()
+    local arr = {}
+    for i = 1, 18 do 
+        if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then 
+            arr[#arr+1] = i 
+        end 
+    end
+    return arr
+end
+
 local function startSnipe()
-    local zArr = getZonesArr()
-    if #zArr == 0 then return false, "Pilih zona dulu!" end
+    if #getZonesArr() == 0 then return false, "Pilih zona dulu!" end
     if not getRemotes() then return false, "Remote tidak ada!" end
     connectWatch()
     SNIPE.active = true
-    SNIPE.fired = 0
-    SNIPE.rarityCache = {}
-    SNIPE.shotHistory = {}
-    for w = 1, 6 do
+    for w = 1, 12 do
         task.spawn(function()
-            task.wait((w-1) * 0.03)
-            while SNIPE.active and (alive == nil or alive) do
+            while alive and SNIPE.active do
                 local R = getRemotes()
                 local arr = getZonesArr()
                 if R and #arr > 0 then
                     local z = arr[math.random(#arr)]
                     local ok, res = pcall(function() return R.list:InvokeServer(z) end)
-                    if not (ok and type(res) == "table") then
-                        local name = ZONE_DATA[z] and ZONE_DATA[z].name
-                        if name then
-                            ok, res = pcall(function() return R.list:InvokeServer(name) end)
-                        end
-                    end
                     if ok and type(res) == "table" then
                         for _, a in ipairs(res) do
                             if a and a.Id and a.Name then
-                                local rar = SNIPE.rarityCache[a.Id] or getAnimalRarity(a)
-                                SNIPE.rarityCache[a.Id] = rar
-                                if shouldFire(rar) then fireAnimal(a.Id) end
+                                local rar = getAnimalRarity(a)
+                                if shouldFire(rar) then
+                                    fireAnimal(a.Id)
+                                end
                             end
                         end
                     end
                 end
-                task.wait(0.08 + math.random() * 0.05)
+                task.wait(0.05)
             end
         end)
     end
@@ -3787,176 +3714,181 @@ end
 
 local function stopSnipe()
     SNIPE.active = false
-    SNIPE.rarityCache = {}
     SNIPE.shotHistory = {}
 end
 
 -- ============================================================
--- HOOK UNTUK createUiOnlyToggle (nama unik biar tidak bentrok dgn Farm)
--- ============================================================
-FeatureHooks = FeatureHooks or {}
-FeatureHooks.sniperAutoSnipe = FeatureHooks.sniperAutoSnipe or {}
-FeatureHooks.sniperAutoSnipe.on = function()
-    local ok, err = startSnipe()
-    if not ok then warn("[Sniper] " .. tostring(err)) end
-end
-FeatureHooks.sniperAutoSnipe.off = function() stopSnipe() end
-
--- ============================================================
--- PANEL (STYLE PERSIS FARM)
+-- PANEL UI (ZONA, RARITY, AUTO SNIPE)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
     local order = 1
 
-    -- ========== FARM ==========
-    createUiOnlySectionLabel("Farm", order); order += 1
+    local function makePopupFollow(btn, popupFrame)
+        local conn
+        conn = RunService.RenderStepped:Connect(function()
+            if not popupFrame.Visible or not btn.Parent or not popupFrame.Parent then
+                conn:Disconnect()
+                return
+            end
+            local absPos = btn.AbsolutePosition
+            local absSize = btn.AbsoluteSize
+            local layerPos = PopupLayer.AbsolutePosition
+            popupFrame.Position = UDim2.new(0, absPos.X - layerPos.X - 3, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
+        end)
+    end
 
-    -- ===== SELECT ZONE (custom multi-select, style Farm) =====
-    local zoneRow = Instance.new("Frame")
-    zoneRow.Name = "Dropdown_SelectZone"
-    zoneRow.Size = UDim2.new(1, -10, 0, 42)
-    zoneRow.BackgroundColor3 = Colors.Slot
-    zoneRow.BorderSizePixel = 0
-    zoneRow.LayoutOrder = order; order += 1
-    zoneRow.Parent = Scroll
-    Instance.new("UICorner", zoneRow).CornerRadius = UDim.new(0, 6)
-    local zrStroke = Instance.new("UIStroke", zoneRow)
-    zrStroke.Color = ThemeColors[ActiveTheme].border
-    zrStroke.Thickness = 1
-    zrStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    zrStroke.Parent = zoneRow
-    if registerBorder then registerBorder(zrStroke) end
+    -- ============================================================
+    -- 1. FARM (SELECT ZONE)
+    -- ============================================================
+    createUiOnlySectionLabel("FARM", order); order += 1
+    
+    local dropdownRow = Instance.new("Frame")
+    dropdownRow.Size = UDim2.new(1, -10, 0, 42)
+    dropdownRow.BackgroundColor3 = Colors.Slot
+    dropdownRow.BorderSizePixel = 0
+    dropdownRow.LayoutOrder = order; order += 1
+    dropdownRow.Parent = Scroll
+    Instance.new("UICorner", dropdownRow).CornerRadius = UDim.new(0, 6)
+    local drStroke = Instance.new("UIStroke", dropdownRow)
+    drStroke.Color = ThemeColors[ActiveTheme].border
+    drStroke.Thickness = 1
+    drStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    drStroke.Parent = dropdownRow
+    if registerBorder then registerBorder(drStroke) end
 
-    local zrTitle = Instance.new("TextLabel")
-    zrTitle.Size = UDim2.new(1, -145, 0, 16); zrTitle.Position = UDim2.new(0, 10, 0, 6)
-    zrTitle.BackgroundTransparency = 1; zrTitle.Text = "Select Zone"
-    zrTitle.TextColor3 = Colors.Text; zrTitle.Font = Enum.Font.GothamMedium
-    zrTitle.TextSize = 11; zrTitle.TextXAlignment = Enum.TextXAlignment.Left
-    zrTitle.Parent = zoneRow
+    local drTitle = Instance.new("TextLabel")
+    drTitle.Size = UDim2.new(1, -145, 0, 16)
+    drTitle.Position = UDim2.new(0, 10, 0, 6)
+    drTitle.BackgroundTransparency = 1
+    drTitle.Text = "Select Zone"
+    drTitle.TextColor3 = Colors.Text
+    drTitle.Font = Enum.Font.GothamMedium
+    drTitle.TextSize = 11
+    drTitle.TextXAlignment = Enum.TextXAlignment.Left
+    drTitle.Parent = dropdownRow
 
-    local zrDesc = Instance.new("TextLabel")
-    zrDesc.Size = UDim2.new(1, -145, 0, 12); zrDesc.Position = UDim2.new(0, 10, 0, 22)
-    zrDesc.BackgroundTransparency = 1; zrDesc.Text = "Pilih satu atau beberapa zona"
-    zrDesc.TextColor3 = Colors.SubText; zrDesc.Font = Enum.Font.Gotham
-    zrDesc.TextSize = 9; zrDesc.TextXAlignment = Enum.TextXAlignment.Left
-    zrDesc.Parent = zoneRow
+    local drDesc = Instance.new("TextLabel")
+    drDesc.Size = UDim2.new(1, -145, 0, 12)
+    drDesc.Position = UDim2.new(0, 10, 0, 22)
+    drDesc.BackgroundTransparency = 1
+    drDesc.Text = "Pilih satu atau beberapa zona"
+    drDesc.TextColor3 = Colors.SubText
+    drDesc.Font = Enum.Font.Gotham
+    drDesc.TextSize = 9
+    drDesc.TextXAlignment = Enum.TextXAlignment.Left
+    drDesc.Parent = dropdownRow
 
-    local zBox = Instance.new("TextButton")
-    zBox.Name = "SelectZoneButton"
-    zBox.Size = UDim2.new(0, 125, 0, 24); zBox.Position = UDim2.new(1, -135, 0.5, -12)
-    zBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
-    zBox.BorderSizePixel = 0; zBox.TextColor3 = Colors.Text
-    zBox.Font = Enum.Font.Gotham; zBox.TextSize = 10
-    zBox.Text = "Pilih Zona"; zBox.AutoButtonColor = false
-    zBox.Parent = zoneRow
-    Instance.new("UICorner", zBox).CornerRadius = UDim.new(0, 5)
+    local dropBox = Instance.new("TextButton")
+    dropBox.Size = UDim2.new(0, 125, 0, 24)
+    dropBox.Position = UDim2.new(1, -135, 0.5, -12)
+    dropBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+    dropBox.BorderSizePixel = 0
+    dropBox.TextColor3 = Colors.Text
+    dropBox.Font = Enum.Font.Gotham
+    dropBox.TextSize = 10
+    dropBox.AutoButtonColor = false
+    dropBox.Parent = dropdownRow
+    Instance.new("UICorner", dropBox).CornerRadius = UDim.new(0, 5)
 
-    local zPopup = Instance.new("Frame")
-    zPopup.Name = "Popup_SelectZone"
-    zPopup.Size = UDim2.new(0, 180, 0, 0)
-    zPopup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
-    zPopup.BorderSizePixel = 0; zPopup.Visible = false; zPopup.ZIndex = 100
-    zPopup.ClipsDescendants = true; zPopup.Parent = PopupLayer
-    Instance.new("UICorner", zPopup).CornerRadius = UDim.new(0, 5)
-    local zpStroke = Instance.new("UIStroke", zPopup)
-    zpStroke.Color = Colors.Stroke; zpStroke.Thickness = 1
-    zpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    local popup = Instance.new("Frame")
+    popup.Size = UDim2.new(0, 125, 0, 0)
+    popup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+    popup.BorderSizePixel = 0
+    popup.Visible = false
+    popup.ZIndex = 100
+    popup.ClipsDescendants = true
+    popup.Parent = PopupLayer
+    Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 5)
+    local popupStroke = Instance.new("UIStroke", popup)
+    popupStroke.Color = Colors.Stroke
+    popupStroke.Thickness = 1
+    popupStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    popupStroke.Parent = popup
 
-    local zScroll = Instance.new("ScrollingFrame")
-    zScroll.Size = UDim2.new(1, 0, 1, 0); zScroll.BackgroundTransparency = 1
-    zScroll.BorderSizePixel = 0; zScroll.ScrollBarThickness = 4
-    zScroll.ScrollBarImageColor3 = Color3.fromRGB(190, 190, 198)
-    zScroll.ScrollBarImageTransparency = 0
-    zScroll.ScrollingDirection = Enum.ScrollingDirection.Y
-    zScroll.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
-    zScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    zScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    zScroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
-    zScroll.ZIndex = 101; zScroll.Parent = zPopup
-    local zList = Instance.new("UIListLayout", zScroll)
-    zList.SortOrder = Enum.SortOrder.LayoutOrder; zList.Padding = UDim.new(0, 3)
-    local zPad = Instance.new("UIPadding", zScroll)
-    zPad.PaddingTop = UDim.new(0, 5); zPad.PaddingBottom = UDim.new(0, 5)
-    zPad.PaddingLeft = UDim.new(0, 5); zPad.PaddingRight = UDim.new(0, 5)
+    local popupScroll = Instance.new("ScrollingFrame")
+    popupScroll.Size = UDim2.new(1, 0, 1, 0)
+    popupScroll.BackgroundTransparency = 1
+    popupScroll.BorderSizePixel = 0
+    popupScroll.ScrollBarThickness = 4
+    popupScroll.ScrollBarImageColor3 = Color3.fromRGB(190, 190, 198)
+    popupScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    popupScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    popupScroll.ZIndex = 101
+    popupScroll.Parent = popup
 
-    local zIsOpen = false
+    local popupList = Instance.new("UIListLayout", popupScroll)
+    popupList.SortOrder = Enum.SortOrder.LayoutOrder
+    popupList.Padding = UDim.new(0, 3)
+    
+    local popupPad = Instance.new("UIPadding", popupScroll)
+    popupPad.PaddingTop = UDim.new(0, 5)
+    popupPad.PaddingBottom = UDim.new(0, 5)
+    popupPad.PaddingLeft = UDim.new(0, 5)
+    popupPad.PaddingRight = UDim.new(0, 5)
+
+    local isOpen = false
+    -- List Zona tanpa angka
+    local zoneList = {"None"}
+    for i = 1, 18 do 
+        table.insert(zoneList, ZONE_DATA[i] and ZONE_DATA[i].name or ("Zona " .. i)) 
+    end
+
     local function updateZoneDisplay()
         local count = 0
-        for i = 1, 18 do if selectedZones["Zona " .. i] then count += 1 end end
-        zBox.Text = count == 0 and "Pilih Zona" or (count .. " Zona dipilih")
+        for _, isSelected in pairs(selectedZones) do if isSelected then count += 1 end end
+        dropBox.Text = (count == 0) and "Pilih Zona" or (tostring(count) .. " Zona dipilih")
     end
-    local function refreshZoneList()
-        for _, c in ipairs(zScroll:GetChildren()) do
-            if c:IsA("TextButton") then c:Destroy() end
-        end
-        -- None
-        local noneSelected = true
-        for i = 1, 18 do if selectedZones["Zona " .. i] then noneSelected = false; break end end
-        local noneBtn = Instance.new("TextButton")
-        noneBtn.Size = UDim2.new(1, -6, 0, 27)
-        noneBtn.BackgroundColor3 = noneSelected and Color3.fromRGB(205,205,212) or Color3.fromRGB(43,43,52)
-        noneBtn.BackgroundTransparency = noneSelected and 0 or 1
-        noneBtn.BorderSizePixel = 0
-        noneBtn.Text = (noneSelected and "✓  " or "    ") .. "None"
-        noneBtn.TextColor3 = noneSelected and Color3.fromRGB(28,28,34) or Colors.Text
-        noneBtn.Font = Enum.Font.GothamMedium; noneBtn.TextSize = 10
-        noneBtn.TextXAlignment = Enum.TextXAlignment.Left
-        noneBtn.AutoButtonColor = false; noneBtn.LayoutOrder = 0
-        noneBtn.ZIndex = 102; noneBtn.Parent = zScroll
-        Instance.new("UICorner", noneBtn).CornerRadius = UDim.new(0, 4)
-        Instance.new("UIPadding", noneBtn).PaddingLeft = UDim.new(0, 8)
-        noneBtn.MouseButton1Click:Connect(function()
-            for i = 1, 18 do selectedZones["Zona " .. i] = nil end
-            updateZoneDisplay(); refreshZoneList()
-        end)
-        -- Zones
-        for i = 1, 18 do
-            local key = "Zona " .. i
-            local isSel = selectedZones[key] == true
-            local name = ZONE_DATA[i] and ZONE_DATA[i].name or key
-            local b = Instance.new("TextButton")
-            b.Size = UDim2.new(1, -6, 0, 27)
-            b.BackgroundColor3 = isSel and Color3.fromRGB(205,205,212) or Color3.fromRGB(43,43,52)
-            b.BackgroundTransparency = isSel and 0 or 1
-            b.BorderSizePixel = 0
-            b.Text = (isSel and "✓  " or "    ") .. i .. ". " .. name
-            b.TextColor3 = isSel and Color3.fromRGB(28,28,34) or Colors.Text
-            b.Font = Enum.Font.GothamMedium; b.TextSize = 10
-            b.TextXAlignment = Enum.TextXAlignment.Left
-            b.AutoButtonColor = false; b.LayoutOrder = i
-            b.ZIndex = 102; b.Parent = zScroll
-            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-            Instance.new("UIPadding", b).PaddingLeft = UDim.new(0, 8)
-            b.MouseButton1Click:Connect(function()
-                selectedZones[key] = (not selectedZones[key]) or nil
-                updateZoneDisplay(); refreshZoneList()
+
+    local function refreshZonePopup()
+        for _, child in ipairs(popupScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
+        for index, zoneName in ipairs(zoneList) do
+            local isSelected = (zoneName == "None") and (next(selectedZones) == nil) or (selectedZones[zoneName] == true)
+            local item = Instance.new("TextButton")
+            item.Size = UDim2.new(1, -6, 0, 27)
+            item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
+            item.BackgroundTransparency = isSelected and 0 or 1
+            item.Text = (isSelected and "✓  " or "    ") .. zoneName
+            item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
+            item.Font = Enum.Font.GothamMedium
+            item.TextSize = 10
+            item.TextXAlignment = Enum.TextXAlignment.Left
+            item.AutoButtonColor = false
+            item.LayoutOrder = index
+            item.ZIndex = 102
+            item.Parent = popupScroll
+            Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
+            Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
+
+            item.MouseButton1Click:Connect(function()
+                if zoneName == "None" then table.clear(selectedZones)
+                else selectedZones[zoneName] = not selectedZones[zoneName] or nil end
+                updateZoneDisplay()
+                refreshZonePopup()
             end)
         end
     end
-    zBox.MouseButton1Click:Connect(function()
-        zIsOpen = not zIsOpen
-        if zIsOpen then
-            refreshZoneList()
-            local ap = zBox.AbsolutePosition; local as = zBox.AbsoluteSize
-            local lp = PopupLayer.AbsolutePosition
-            zPopup.Position = UDim2.new(0, ap.X - lp.X - 3, 0, ap.Y - lp.Y + as.Y + 2)
-            zPopup.Visible = true
-            zPopup.Size = UDim2.new(0, 180, 0, 8 * 30 + 10)
-            zScroll.CanvasPosition = Vector2.new(0, 0)
+
+    dropBox.MouseButton1Click:Connect(function()
+        isOpen = not isOpen
+        if isOpen then
+            refreshZonePopup()
+            popup.Visible = true
+            popup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
+            makePopupFollow(dropBox, popup)
         else
-            zPopup.Visible = false
-            zPopup.Size = UDim2.new(0, 180, 0, 0)
+            popup.Visible = false
+            popup.Size = UDim2.new(0, 125, 0, 0)
         end
     end)
     updateZoneDisplay()
 
-    -- ========== RARITY ==========
-    createUiOnlySectionLabel("Rarity", order); order += 1
+    -- ============================================================
+    -- 2. RARITY (SELECT RARTY)
+    -- ============================================================
+    createUiOnlySectionLabel("RARITY", order); order += 1
 
-    -- ===== SELECT RARTY (custom, filtered by zone, shows animals) =====
     local rarRow = Instance.new("Frame")
-    rarRow.Name = "Dropdown_SelectRarty"
     rarRow.Size = UDim2.new(1, -10, 0, 42)
     rarRow.BackgroundColor3 = Colors.Slot
     rarRow.BorderSizePixel = 0
@@ -3971,174 +3903,215 @@ local function loadSniperPanel()
     if registerBorder then registerBorder(rrStroke) end
 
     local rrTitle = Instance.new("TextLabel")
-    rrTitle.Size = UDim2.new(1, -145, 0, 16); rrTitle.Position = UDim2.new(0, 10, 0, 6)
-    rrTitle.BackgroundTransparency = 1; rrTitle.Text = "Select Rarty"
-    rrTitle.TextColor3 = Colors.Text; rrTitle.Font = Enum.Font.GothamMedium
-    rrTitle.TextSize = 11; rrTitle.TextXAlignment = Enum.TextXAlignment.Left
+    rrTitle.Size = UDim2.new(1, -145, 0, 16)
+    rrTitle.Position = UDim2.new(0, 10, 0, 6)
+    rrTitle.BackgroundTransparency = 1
+    rrTitle.Text = "Select Rarty"
+    rrTitle.TextColor3 = Colors.Text
+    rrTitle.Font = Enum.Font.GothamMedium
+    rrTitle.TextSize = 11
+    rrTitle.TextXAlignment = Enum.TextXAlignment.Left
     rrTitle.Parent = rarRow
 
-    local rrDesc = Instance.new("TextLabel")
-    rrDesc.Size = UDim2.new(1, -145, 0, 12); rrDesc.Position = UDim2.new(0, 10, 0, 22)
-    rrDesc.BackgroundTransparency = 1; rrDesc.Text = "Pilih rarity (otomatis sesuai zone)"
-    rrDesc.TextColor3 = Colors.SubText; rrDesc.Font = Enum.Font.Gotham
-    rrDesc.TextSize = 9; rrDesc.TextXAlignment = Enum.TextXAlignment.Left
-    rrDesc.Parent = rarRow
-
     local rBox = Instance.new("TextButton")
-    rBox.Name = "SelectRartyButton"
-    rBox.Size = UDim2.new(0, 125, 0, 24); rBox.Position = UDim2.new(1, -135, 0.5, -12)
+    rBox.Size = UDim2.new(0, 125, 0, 24)
+    rBox.Position = UDim2.new(1, -135, 0.5, -12)
     rBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
-    rBox.BorderSizePixel = 0; rBox.TextColor3 = Colors.Text
-    rBox.Font = Enum.Font.Gotham; rBox.TextSize = 10
-    rBox.Text = "Pilih Rarity"; rBox.AutoButtonColor = false
+    rBox.BorderSizePixel = 0
+    rBox.TextColor3 = Colors.Text
+    rBox.Font = Enum.Font.Gotham
+    rBox.TextSize = 10
+    rBox.AutoButtonColor = false
+    rBox.Text = "Pilih Rarty"
     rBox.Parent = rarRow
     Instance.new("UICorner", rBox).CornerRadius = UDim.new(0, 5)
 
     local rPopup = Instance.new("Frame")
-    rPopup.Name = "Popup_SelectRarty"
-    rPopup.Size = UDim2.new(0, 240, 0, 0)
+    rPopup.Size = UDim2.new(0, 125, 0, 0)
     rPopup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
-    rPopup.BorderSizePixel = 0; rPopup.Visible = false; rPopup.ZIndex = 100
-    rPopup.ClipsDescendants = true; rPopup.Parent = PopupLayer
+    rPopup.BorderSizePixel = 0
+    rPopup.Visible = false
+    rPopup.ZIndex = 100
+    rPopup.ClipsDescendants = true
+    rPopup.Parent = PopupLayer
     Instance.new("UICorner", rPopup).CornerRadius = UDim.new(0, 5)
     local rpStroke = Instance.new("UIStroke", rPopup)
-    rpStroke.Color = Colors.Stroke; rpStroke.Thickness = 1
+    rpStroke.Color = Colors.Stroke
+    rpStroke.Thickness = 1
     rpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    rpStroke.Parent = rPopup
 
     local rScroll = Instance.new("ScrollingFrame")
-    rScroll.Size = UDim2.new(1, 0, 1, 0); rScroll.BackgroundTransparency = 1
-    rScroll.BorderSizePixel = 0; rScroll.ScrollBarThickness = 4
+    rScroll.Size = UDim2.new(1, 0, 1, 0)
+    rScroll.BackgroundTransparency = 1
+    rScroll.BorderSizePixel = 0
+    rScroll.ScrollBarThickness = 4
     rScroll.ScrollBarImageColor3 = Color3.fromRGB(190, 190, 198)
-    rScroll.ScrollBarImageTransparency = 0
-    rScroll.ScrollingDirection = Enum.ScrollingDirection.Y
-    rScroll.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
     rScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
     rScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    rScroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
-    rScroll.ZIndex = 101; rScroll.Parent = rPopup
+    rScroll.ZIndex = 101
+    rScroll.Parent = rPopup
+
     local rList = Instance.new("UIListLayout", rScroll)
-    rList.SortOrder = Enum.SortOrder.LayoutOrder; rList.Padding = UDim.new(0, 3)
+    rList.SortOrder = Enum.SortOrder.LayoutOrder
+    rList.Padding = UDim.new(0, 3)
+    
     local rPad = Instance.new("UIPadding", rScroll)
-    rPad.PaddingTop = UDim.new(0, 5); rPad.PaddingBottom = UDim.new(0, 5)
-    rPad.PaddingLeft = UDim.new(0, 5); rPad.PaddingRight = UDim.new(0, 5)
+    rPad.PaddingTop = UDim.new(0, 5)
+    rPad.PaddingBottom = UDim.new(0, 5)
+    rPad.PaddingLeft = UDim.new(0, 5)
+    rPad.PaddingRight = UDim.new(0, 5)
 
     local rIsOpen = false
-    local function getAvailableRarities()
-        local available, hasZone = {}, false
-        for i = 1, 18 do
-            if selectedZones["Zona " .. i] and ZONE_DATA[i] then
-                hasZone = true
-                for rar in pairs(ZONE_DATA[i].rarities) do available[rar] = true end
-            end
-        end
-        -- auto-prune rarity terpilih yg tidak ada di zone
-        if hasZone then
-            for rar, sel in pairs(SNIPE.rarities) do
-                if sel and not available[rar] then SNIPE.rarities[rar] = nil end
-            end
-        end
-        return available, hasZone
-    end
+
     local function updateRarityDisplay()
-        local available, hasZone = getAvailableRarities()
-        if not hasZone then
-            rBox.Text = "Pilih Rarity"
-            return
-        end
         local count = 0
         for _, sel in pairs(SNIPE.rarities) do if sel then count += 1 end end
-        rBox.Text = count == 0 and "Semua Rarity" or (count .. " Rarity dipilih")
+        rBox.Text = (count == 0) and "Pilih Rarty" or (tostring(count) .. " Rarty dipilih")
     end
-    local function refreshRarityList()
-        for _, c in ipairs(rScroll:GetChildren()) do
-            if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
-        end
-        local available, hasZone = getAvailableRarities()
-        if not hasZone then
-            local warnLbl = Instance.new("TextLabel")
-            warnLbl.Size = UDim2.new(1, -10, 0, 40)
-            warnLbl.BackgroundTransparency = 1
-            warnLbl.Text = "⚠ Pilih zona dulu\nbiar rarity muncul"
-            warnLbl.TextColor3 = Colors.Red; warnLbl.Font = Enum.Font.GothamMedium
-            warnLbl.TextSize = 10; warnLbl.TextWrapped = true
-            warnLbl.ZIndex = 102; warnLbl.Parent = rScroll
-            return
-        end
-        local idx = 0
-        for _, rar in ipairs(RARITY_LIST) do
-            if available[rar] then
-                idx = idx + 1
-                -- kumpulkan hewan dari zone terpilih
-                local animals, seen = {}, {}
-                for i = 1, 18 do
-                    if selectedZones["Zona " .. i] and ZONE_DATA[i].rarities[rar] then
-                        for _, a in ipairs(ZONE_DATA[i].rarities[rar]) do
-                            if not seen[a] then seen[a] = true; table.insert(animals, a) end
-                        end
-                    end
-                end
-                local animalsText = #animals > 0 and table.concat(animals, ", ") or "-"
-                local isSel = SNIPE.rarities[rar] == true
 
-                local item = Instance.new("TextButton")
-                item.Size = UDim2.new(1, -6, 0, 46)
-                item.BackgroundColor3 = isSel and Color3.fromRGB(205,205,212) or Color3.fromRGB(43,43,52)
-                item.BackgroundTransparency = isSel and 0 or 1
-                item.BorderSizePixel = 0; item.Text = ""
-                item.AutoButtonColor = false; item.LayoutOrder = idx
-                item.ZIndex = 102; item.Parent = rScroll
-                Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
+    local function refreshRarityPopup()
+        for _, child in ipairs(rScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
+        
+        -- Tampilkan semua rarity tanpa harus pilih zona dulu
+        for index, rar in ipairs(RARITY_LIST) do
+            local isSelected = SNIPE.rarities[rar] == true
+            
+            local item = Instance.new("TextButton")
+            item.Size = UDim2.new(1, -6, 0, 27)
+            item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
+            item.BackgroundTransparency = isSelected and 0 or 1
+            -- Text standar tanpa warna-warni, hanya centang jika dipilih
+            item.Text = (isSelected and "✓  " or "    ") .. rar
+            item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
+            item.Font = Enum.Font.GothamMedium
+            item.TextSize = 10
+            item.TextXAlignment = Enum.TextXAlignment.Left
+            item.AutoButtonColor = false
+            item.LayoutOrder = index
+            item.ZIndex = 102
+            item.Parent = rScroll
+            Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
+            Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
 
-                local rLbl = Instance.new("TextLabel")
-                rLbl.Size = UDim2.new(1, -16, 0, 18)
-                rLbl.Position = UDim2.new(0, 8, 0, 3)
-                rLbl.BackgroundTransparency = 1
-                rLbl.Text = (isSel and "✓  " or "    ") .. rar
-                rLbl.TextColor3 = isSel and Color3.fromRGB(28,28,34) or (RARITY_COLORS[rar] or Colors.Text)
-                rLbl.Font = Enum.Font.GothamBold; rLbl.TextSize = 11
-                rLbl.TextXAlignment = Enum.TextXAlignment.Left
-                rLbl.ZIndex = 103; rLbl.Parent = item
-
-                local aLbl = Instance.new("TextLabel")
-                aLbl.Size = UDim2.new(1, -16, 0, 16)
-                aLbl.Position = UDim2.new(0, 8, 0, 24)
-                aLbl.BackgroundTransparency = 1
-                aLbl.Text = animalsText
-                aLbl.TextColor3 = isSel and Color3.fromRGB(60,60,70) or Colors.SubText
-                aLbl.Font = Enum.Font.Gotham; aLbl.TextSize = 9
-                aLbl.TextXAlignment = Enum.TextXAlignment.Left
-                aLbl.TextTruncate = Enum.TextTruncate.AtEnd
-                aLbl.ZIndex = 103; aLbl.Parent = item
-
-                item.MouseButton1Click:Connect(function()
-                    SNIPE.rarities[rar] = (not SNIPE.rarities[rar]) or nil
-                    updateRarityDisplay()
-                    refreshRarityList()
-                end)
-            end
+            item.MouseButton1Click:Connect(function()
+                SNIPE.rarities[rar] = not SNIPE.rarities[rar] or nil
+                updateRarityDisplay()
+                refreshRarityPopup()
+            end)
         end
     end
+
     rBox.MouseButton1Click:Connect(function()
         rIsOpen = not rIsOpen
         if rIsOpen then
-            refreshRarityList()
-            local ap = rBox.AbsolutePosition; local as = rBox.AbsoluteSize
-            local lp = PopupLayer.AbsolutePosition
-            rPopup.Position = UDim2.new(0, ap.X - lp.X - 3, 0, ap.Y - lp.Y + as.Y + 2)
+            refreshRarityPopup()
             rPopup.Visible = true
-            rPopup.Size = UDim2.new(0, 240, 0, 6 * 49 + 10)
-            rScroll.CanvasPosition = Vector2.new(0, 0)
+            rPopup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
+            makePopupFollow(rBox, rPopup)
         else
             rPopup.Visible = false
-            rPopup.Size = UDim2.new(0, 240, 0, 0)
+            rPopup.Size = UDim2.new(0, 125, 0, 0)
         end
     end)
     updateRarityDisplay()
 
-    -- ========== AUTO SNIPE ==========
-    createUiOnlySectionLabel("Auto Snipe", order); order += 1
-    createUiOnlyToggle("Auto Snipe", "Hook Auto Snipe terpisah", order, "sniperAutoSnipe"); order += 1
+    -- ============================================================
+    -- 3. AUTO SNIPE (DESAIN CHECKBOX)
+    -- ============================================================
+    createUiOnlySectionLabel("AUTO SNIPE", order); order += 1
+
+    local card = Instance.new("Frame")
+    card.Size = UDim2.new(1, -10, 0, 44)
+    card.BackgroundColor3 = Colors.Slot
+    card.BorderSizePixel = 0
+    card.LayoutOrder = order; order += 1
+    card.ClipsDescendants = false
+    card.Parent = Scroll
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+
+    local stroke = Instance.new("UIStroke", card)
+    stroke.Color = ThemeColors[ActiveTheme].border
+    stroke.Thickness = 1
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = card
+    if registerBorder then registerBorder(stroke) end
+
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(1, -62, 0, 16)
+    titleLabel.Position = UDim2.new(0, 10, 0, 6)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = "Auto Snipe"
+    titleLabel.TextColor3 = Colors.Text
+    titleLabel.Font = Enum.Font.GothamSemibold
+    titleLabel.TextSize = 11
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.ZIndex = 2
+    titleLabel.Parent = card
+
+    local descLabel = Instance.new("TextLabel")
+    descLabel.Size = UDim2.new(1, -62, 0, 18)
+    descLabel.Position = UDim2.new(0, 10, 0, 22)
+    descLabel.BackgroundTransparency = 1
+    descLabel.Text = SNIPE.active and "AKTIF" or "Hook Auto Snipe terpisah"
+    descLabel.TextColor3 = SNIPE.active and Color3.fromRGB(100, 255, 150) or Colors.SubText
+    descLabel.Font = Enum.Font.Gotham
+    descLabel.TextSize = 9
+    descLabel.TextXAlignment = Enum.TextXAlignment.Left
+    descLabel.TextYAlignment = Enum.TextYAlignment.Top
+    descLabel.TextWrapped = true
+    descLabel.ZIndex = 2
+    descLabel.Parent = card
+
+    local enabled = SNIPE.active
+    local toggle = Instance.new("TextButton")
+    toggle.Size = UDim2.new(0, 24, 0, 24)
+    toggle.AnchorPoint = Vector2.new(1, 0.5)
+    toggle.Position = UDim2.new(1, -10, 0.5, 0)
+    toggle.BackgroundColor3 = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
+    toggle.BorderSizePixel = 0
+    toggle.Text = enabled and "✓" or ""
+    toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
+    toggle.Font = Enum.Font.GothamBlack
+    toggle.TextSize = 16
+    toggle.AutoButtonColor = false
+    toggle.ZIndex = 5
+    toggle.Parent = card
+    Instance.new("UICorner", toggle).CornerRadius = UDim.new(0, 6)
+
+    local toggleStroke = Instance.new("UIStroke", toggle)
+    toggleStroke.Color = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
+    toggleStroke.Thickness = 1.25
+    toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    toggleStroke.Parent = toggle
+    if registerBorder then registerBorder(toggleStroke) end
+
+    toggle.MouseButton1Click:Connect(function()
+        local isOn = not SNIPE.active
+        
+        if isOn then
+            local ok, err = startSnipe()
+            if not ok then
+                descLabel.Text = "⚠ " .. err
+                descLabel.TextColor3 = Colors.Red
+                task.wait(2)
+                descLabel.Text = "Hook Auto Snipe terpisah"
+                descLabel.TextColor3 = Colors.SubText
+                return
+            end
+            descLabel.Text = "AKTIF"
+            descLabel.TextColor3 = Color3.fromRGB(100, 255, 150)
+        else
+            stopSnipe()
+            descLabel.Text = "Hook Auto Snipe terpisah"
+            descLabel.TextColor3 = Colors.SubText
+        end
+
+        toggle.Text = isOn and "✓" or ""
+        toggle.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
+        toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
+    end)
 end
 
--- Registrasi tombol sidebar
+-- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
