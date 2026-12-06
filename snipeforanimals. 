@@ -3540,6 +3540,9 @@ print("ZORX Hub - FULL FIX Loaded!")
 -- ============================================================
 -- AUTO SNIPE FINAL v19 (INFINITY LOOP + ANTI-BAN + ANTI-MACET)
 -- ============================================================
+-- Dibungkus fungsi supaya local-nya tidak menghabiskan batas 200 local milik hub
+local function InstallSnipe()
+
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local LocalPlayer = game.Players.LocalPlayer
@@ -4284,3 +4287,6 @@ end
 -- Daftarkan tombol Sniper
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
 print("[SNIPE] ✅ v19 Infinity Loop Mode Active!")
+
+end -- InstallSnipe
+InstallSnipe()
