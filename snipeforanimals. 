@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v49 (ANTI-FREEZE & INSTANT SHOT)
+-- AUTO SNIPE v50 (FINAL - MERGED UI, NO ERRORS, SILENT)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3550,11 +3550,9 @@ local UserInputService = game:GetService("UserInputService")
 selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN AWAL =====
-local DEBUG           = false  -- Tetap silent biar ringan
-local EGG_DELAY       = 0.5    -- Mulai ngebut (0.5 detik)
-local AUTO_SPEED      = true   -- Auto slider gerak
-local STALE_AFTER     = 3.0    -- Target hangus jika umur > 3 detik (biar gak nembak hantu)
-local WATCH_INTERVAL  = 0.3    -- Interval scan
+local EGG_DELAY       = 1.0    -- Auto-Pilot mulai dari 1 detik
+local STALE_AFTER     = 3.0    -- Buang antrean jika > 3 detik (Biar gak nembak hantu)
+local WATCH_INTERVAL  = 0.3    -- Scan server
 local RETRY_AFTER     = 5      
 
 local SNIPE = {
@@ -3563,7 +3561,8 @@ local SNIPE = {
 }
 
 local firingQueue, inQueue, lastShot = {}, {}, {}
-local lastShotTime = 0 -- Waktu tembakan terakhir
+local lastShotTime = 0
+local snipeStatusLabel = nil -- Variabel buat update teks di UI
 
 -- ============================================================
 -- REMOTES
@@ -3665,24 +3664,53 @@ local function isRaritySelected(rar)
 end
 
 -- ============================================================
--- ENGINE PENEMBAKAN (HEARTBEAT LOOP - GAK BAKAL FREEZE)
+-- DETEKSI LIMIT (SIMPLE & RINGAN)
+-- ============================================================
+local function isRateLimited()
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pg then return false end
+    for _, v in ipairs(pg:GetDescendants()) do
+        if v:IsA("TextLabel") and v.Visible and v.Text ~= "" then
+            local txt = string.lower(v.Text)
+            if string.find(txt, "wait a moment") or string.find(txt, "tunggu") then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- ============================================================
+-- ENGINE PENEMBAKAN (HEARTBEAT LOOP)
 -- ============================================================
 task.spawn(function()
     while true do
-        task.wait(0.05) -- Cek antrean tiap 0.05 detik
+        task.wait(0.05) 
         
-        if SNIPE.active and #firingQueue > 0 then
-            -- Cek apakah udah waktunya nembak (jeda)
-            if os.clock() - lastShotTime >= EGG_DELAY then
+        if SNIPE.active then
+            -- Cek Limit
+            if isRateLimited() then
+                EGG_DELAY = math.min(3.0, EGG_DELAY + 0.1) -- Melambat
+            else
+                if #firingQueue == 0 then
+                    EGG_DELAY = math.max(0.1, EGG_DELAY - 0.005) -- Ngebut pelan-pelan
+                end
+            end
+
+            -- Update UI Status secara langsung
+            if snipeStatusLabel then
+                snipeStatusLabel.Text = string.format("Auto-Pilot: %.1fs", EGG_DELAY)
+            end
+
+            -- Eksekusi Tembakan
+            if #firingQueue > 0 and os.clock() - lastShotTime >= EGG_DELAY then
                 local target = firingQueue[1]
                 local age = os.clock() - target.t
 
-                -- Kalau target udah basi (> 3 detik), buang!
                 if age > STALE_AFTER then
                     table.remove(firingQueue, 1)
                     inQueue[target.id] = nil
                 else
-                    -- EKSEKUSI TEMBAK
                     local R = getRemotes()
                     local char = LocalPlayer.Character
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -3690,11 +3718,10 @@ task.spawn(function()
                     if R and hrp then
                         table.remove(firingQueue, 1)
                         inQueue[target.id] = nil
-                        lastShotTime = os.clock() -- Catat waktu tembak
+                        lastShotTime = os.clock()
                         
                         pcall(function() if R.fx then R.fx:FireServer(hrp.Position) end end)
                         pcall(function() R.shoot:FireServer(target.id, true) end)
-                        
                         lastShot[target.id] = os.clock()
                     end
                 end
@@ -3802,7 +3829,7 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI
+-- PANEL UI (MERGED)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -3810,7 +3837,6 @@ local function loadSniperPanel()
     local zPopupVisible, rPopupVisible = false, false
     local zPopupFrame, rPopupFrame = nil, nil
     local cachedRarityButtons = {}
-    local isDragging = false
 
     local function closePopups()
         if zPopupFrame then zPopupFrame.Visible = false; zPopupFrame.Size = UDim2.new(0, 125, 0, 0) end
@@ -4022,10 +4048,13 @@ local function loadSniperPanel()
     end)
     updateRarityDisplay()
 
-    -- AUTOMATIC SNIPE + UI SLIDER
+    -- ==========================================
+    -- AUTOMATIC SNIPE (MERGED STATUS)
+    -- ==========================================
     createUiOnlySectionLabel("Automatic Snipe", order); order += 1
+    
     local card = Instance.new("Frame")
-    card.Size = UDim2.new(1, -10, 0, 44); card.BackgroundColor3 = Colors.Slot
+    card.Size = UDim2.new(1, -10, 0, 52); card.BackgroundColor3 = Colors.Slot
     card.BorderSizePixel = 0; card.LayoutOrder = order; order += 1; card.ClipsDescendants = false; card.Parent = Scroll
     Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
     local stroke = Instance.new("UIStroke", card); stroke.Color = ThemeColors[ActiveTheme].border
@@ -4033,16 +4062,19 @@ local function loadSniperPanel()
     if registerBorder then registerBorder(stroke) end
 
     local titleLabel = Instance.new("TextLabel")
-    titleLabel.Size = UDim2.new(1, -62, 0, 16); titleLabel.Position = UDim2.new(0, 10, 0, 6)
+    titleLabel.Size = UDim2.new(1, -62, 0, 16); titleLabel.Position = UDim2.new(0, 10, 0, 8)
     titleLabel.BackgroundTransparency = 1; titleLabel.Text = "Automatic Snipe"; titleLabel.TextColor3 = Colors.Text
     titleLabel.Font = Enum.Font.GothamSemibold; titleLabel.TextSize = 11; titleLabel.TextXAlignment = Enum.TextXAlignment.Left
     titleLabel.ZIndex = 2; titleLabel.Parent = card
 
-    local descLabel = Instance.new("TextLabel")
-    descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Silent Auto-Pilot"; descLabel.TextColor3 = Colors.SubText
-    descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
-    descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
+    -- Ini label status yang udah digabung
+    snipeStatusLabel = Instance.new("TextLabel")
+    snipeStatusLabel.Size = UDim2.new(1, -62, 0, 18); snipeStatusLabel.Position = UDim2.new(0, 10, 0, 26)
+    snipeStatusLabel.BackgroundTransparency = 1
+    snipeStatusLabel.Text = "Auto-Pilot: Standby" 
+    snipeStatusLabel.TextColor3 = Colors.SubText
+    snipeStatusLabel.Font = Enum.Font.Gotham; snipeStatusLabel.TextSize = 9; snipeStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+    snipeStatusLabel.ZIndex = 2; snipeStatusLabel.Parent = card
 
     local enabled = SNIPE.active
     local toggle = Instance.new("TextButton")
@@ -4063,8 +4095,11 @@ local function loadSniperPanel()
         if isOn then
             local ok, err = startSnipe()
             if not ok then
-                descLabel.Text = "⚠ " .. tostring(err); descLabel.TextColor3 = Colors.Red
-                task.wait(2); descLabel.Text = "Silent Auto-Pilot"; descLabel.TextColor3 = Colors.SubText
+                snipeStatusLabel.Text = "⚠ " .. tostring(err)
+                snipeStatusLabel.TextColor3 = Color3.fromRGB(255, 50, 50) -- MERAH AMAN
+                task.wait(2)
+                snipeStatusLabel.Text = "Auto-Pilot: Standby"
+                snipeStatusLabel.TextColor3 = Colors.SubText
                 return
             end
         else
@@ -4073,84 +4108,10 @@ local function loadSniperPanel()
         toggle.Text = isOn and "✓" or ""
         toggle.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
         toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
-    end)
-
-    -- UI SLIDER
-    local sliderRow = Instance.new("Frame")
-    sliderRow.Size = UDim2.new(1, -10, 0, 46); sliderRow.BackgroundColor3 = Colors.Slot
-    sliderRow.BorderSizePixel = 0; sliderRow.LayoutOrder = order; order += 1; sliderRow.Parent = Scroll
-    Instance.new("UICorner", sliderRow).CornerRadius = UDim.new(0, 8)
-    local sliderStroke = Instance.new("UIStroke", sliderRow); sliderStroke.Color = ThemeColors[ActiveTheme].border
-    sliderStroke.Thickness = 1; sliderStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; sliderStroke.Parent = sliderRow
-    if registerBorder then registerBorder(sliderStroke) end
-
-    local sliderTitle = Instance.new("TextLabel")
-    sliderTitle.Size = UDim2.new(1, -20, 0, 16); sliderTitle.Position = UDim2.new(0, 10, 0, 6)
-    sliderTitle.BackgroundTransparency = 1; sliderTitle.Text = "Kecepatan (Auto/Geser)"; sliderTitle.TextColor3 = Colors.Text
-    sliderTitle.Font = Enum.Font.GothamMedium; sliderTitle.TextSize = 10; sliderTitle.TextXAlignment = Enum.TextXAlignment.Left
-    sliderTitle.Parent = sliderRow
-
-    local speedText = Instance.new("TextLabel")
-    speedText.Size = UDim2.new(0, 100, 0, 16); speedText.Position = UDim2.new(1, -110, 0, 6)
-    speedText.BackgroundTransparency = 1; speedText.Text = "Auto-Pilot: ON"; speedText.TextColor3 = Colors.Green
-    speedText.Font = Enum.Font.Gotham; speedText.TextSize = 10; speedText.TextXAlignment = Enum.TextXAlignment.Right
-    speedText.Parent = sliderRow
-
-    local barBg = Instance.new("Frame")
-    barBg.Size = UDim2.new(1, -20, 0, 8); barBg.Position = UDim2.new(0, 10, 0, 28)
-    barBg.BackgroundColor3 = Color3.fromRGB(30, 30, 38); barBg.BorderSizePixel = 0
-    barBg.Parent = sliderRow
-    Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
-
-    local barFill = Instance.new("Frame")
-    local initPct = (EGG_DELAY - 0.1) / (3.0 - 0.1)
-    barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
-    barFill.BorderSizePixel = 0; barFill.Parent = barBg
-    Instance.new("UICorner", barFill).CornerRadius = UDim.new(0, 4)
-
-    local knob = Instance.new("TextButton")
-    knob.Size = UDim2.new(0, 16, 0, 16); knob.AnchorPoint = Vector2.new(0.5, 0.5)
-    knob.Position = UDim2.new(initPct, 0, 0.5, 0); knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    knob.BorderSizePixel = 0; knob.Text = ""; knob.AutoButtonColor = false
-    knob.Parent = barBg
-    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-    knob.ZIndex = 10
-
-    knob.MouseButton1Down:Connect(function() isDragging = true; AUTO_SPEED = false end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            if isDragging then
-                isDragging = false
-            end
-        end
-    end)
-
-    -- LOOP AUTO SLIDER GERAK
-    RunService.RenderStepped:Connect(function()
-        if isDragging then
-            local mouseX = UserInputService:GetMouseLocation().X
-            local barAbsX = barBg.AbsolutePosition.X
-            local barWidth = barBg.AbsoluteSize.X
-            local pct = math.clamp((mouseX - barAbsX) / barWidth, 0, 1)
-            
-            knob.Position = UDim2.new(pct, 0, 0.5, 0)
-            barFill.Size = UDim2.new(pct, 0, 1, 0)
-            
-            local newDelay = 0.1 + (3.0 - 0.1) * pct
-            newDelay = math.floor(newDelay * 10 + 0.5) / 10
-            EGG_DELAY = newDelay
-            speedText.Text = string.format("Manual: %.1fs", newDelay)
-            speedText.TextColor3 = Colors.Text
-        elseif AUTO_SPEED and SNIPE.active then
-            -- Logika Auto Geser (Mulai dari cepat)
-            if os.clock() - lastShotTime > 2.0 then
-                EGG_DELAY = math.max(0.1, EGG_DELAY - 0.01) -- Ngebut pelan-pelan
-                speedText.Text = string.format("Auto: %.1fs", EGG_DELAY)
-                speedText.TextColor3 = Colors.Green
-            end
-            local pct = (EGG_DELAY - 0.1) / (3.0 - 0.1)
-            knob.Position = UDim2.new(pct, 0, 0.5, 0)
-            barFill.Size = UDim2.new(pct, 0, 1, 0)
+        
+        if not isOn then
+            snipeStatusLabel.Text = "Auto-Pilot: Standby"
+            snipeStatusLabel.TextColor3 = Colors.SubText
         end
     end)
 
