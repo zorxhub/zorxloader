@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v35 (FINAL - ANCIENT FIX + CONTINUOUS SCAN)
+-- AUTO SNIPE v36 (FIX: QUEUE 20s + AGGRESSIVE ANCIENT TRANSLATOR)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3550,11 +3550,11 @@ local UserInputService = game:GetService("UserInputService")
 selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN AWAL =====
-local DEBUG           = true   
+local DEBUG           = true   -- Biarkan true buat liat log di F9
 local SHOT_DELAY      = 0.1    
-local EGG_DELAY       = 2.0    -- Default jeda tembak (bisa digeser)
-local STALE_AFTER     = 8.0    -- Target hangus jika antre lama
-local WATCH_INTERVAL  = 0.5    -- Scan berulang tiap 0.5 detik (Cepat & Aman)
+local EGG_DELAY       = 2.0    
+local STALE_AFTER     = 20.0   -- DIPERLAMA JADI 20 DETIK (Biar antrean gak basi)
+local WATCH_INTERVAL  = 0.5    
 local RETRY_AFTER     = 5      
 
 local SNIPE = {
@@ -3581,7 +3581,7 @@ local function getRemotes()
 end
 
 -- ============================================================
--- DATA ZONA & RARITY (ANCIENT ASLI)
+-- DATA ZONA & RARITY
 -- ============================================================
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
@@ -3615,11 +3615,12 @@ local function cleanName(n)
     return (n:gsub("[^a-z0-9]", ""))
 end
 
--- FITUR AUTO-TRANSLATE: Kalau game kirim "Kuno", ubah jadi "Ancient"
+-- FITUR AUTO-TRANSLATE: Kalau game kirim "Kuno" atau "Ancient", ubah jadi "Ancient"
 local function normalizeRarity(rar)
     if not rar then return "Unknown" end
     local lower = string.lower(tostring(rar))
-    if lower == "kuno" then return "Ancient" end
+    if lower == "kuno" or lower == "ancient" then return "Ancient" end
+    -- Ubah huruf pertama jadi kapital (misal "secret" -> "Secret")
     return (lower:gsub("^%l", string.upper))
 end
 
@@ -3633,16 +3634,31 @@ for zoneId, zone in pairs(ZONE_DATA) do
     end
 end
 
-local function getAnimalInfo(name)
+local function getAnimalInfo(name, directRarity)
+    -- Kalau game ngasih tau Rarity-nya langsung, pakai itu
+    if directRarity and type(directRarity) == "string" then
+        return normalizeRarity(directRarity), nil 
+    end
+
     local cName = cleanName(name)
     local rar, zone = ANIMAL_RARITY_MAP[cName], ANIMAL_ZONE_MAP[cName]
+    
     if not rar then
+        -- Pencocokan sebagian (kalau nama ada embel-embel)
         local bestKey
         for k in pairs(ANIMAL_RARITY_MAP) do
             if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then bestKey = k end
         end
-        if bestKey then rar, zone = ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey]
-        else rar, zone = "Unknown", nil end
+        if bestKey then 
+            rar, zone = ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey]
+        else 
+            -- Kalau beneran gak dikenal, cek apa namanya mengandung "Kuno/Ancient"
+            if cName:find("kuno") or cName:find("ancient") then
+                rar = "Ancient"
+            else
+                rar = "Unknown"
+            end
+        end
     end
     return rar, zone
 end
@@ -3650,7 +3666,7 @@ end
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
-    if count == 0 then return true end 
+    if count == 0 then return true end -- Jika kosong, tembak semua
     
     for selRar, isOn in pairs(SNIPE.rarities) do
         if isOn and string.lower(selRar) == string.lower(rar) then return true end
@@ -3687,6 +3703,8 @@ task.spawn(function()
                 else
                     task.wait(0.2)
                 end
+            else
+                if DEBUG then print(string.format("[SNIPE] 💨 Skip %s (Antrean Basi %.1fs)", target.name, age)) end
             end
         else
             task.wait(0.1)
@@ -3699,22 +3717,23 @@ local function queueAnimal(id, name, directRarity, directZone)
     local last = lastShot[id]
     if last and os.clock() - last < RETRY_AFTER then return end
 
-    local rar, zoneId = getAnimalInfo(name)
-    
-    if directRarity and type(directRarity) == "string" then 
-        rar = normalizeRarity(directRarity)
-    end
-    
+    local rar, zoneId = getAnimalInfo(name, directRarity)
     if directZone then zoneId = tonumber(directZone) or directZone end
 
-    if not isRaritySelected(rar) then return end
+    -- Filter Rarity
+    if not isRaritySelected(rar) then 
+        if DEBUG then print(string.format("[FILTER] ❌ Skip %s | Rarity: %s (Gak dicentang)", tostring(name), tostring(rar))) end
+        return 
+    end
 
+    -- Filter Zona
     local hasZones = false
     for _, isSel in pairs(selectedZones) do if isSel then hasZones = true; break end end
     if hasZones then
         local zoneName = zoneId and ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
         if zoneId ~= nil then
             if not (selectedZones["Zona " .. tostring(zoneId)] or (zoneName and selectedZones[zoneName])) then 
+                if DEBUG then print(string.format("[FILTER] ❌ Skip %s | Zona gak dipilih (%s)", tostring(name), tostring(zoneId))) end
                 return 
             end
         end
@@ -3727,6 +3746,8 @@ local function queueAnimal(id, name, directRarity, directZone)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
     end)
+    
+    if DEBUG then print(string.format("[QUEUE] ✅ Masuk Antrean: %s (Rarity: %s) | Sisa: %d", tostring(name), tostring(rar), #firingQueue)) end
 end
 
 -- ============================================================
@@ -3740,6 +3761,8 @@ local function extractAnimals(v, depth)
     local zone = v.Zone or v.zone or v.ZoneId or v.zoneId 
     
     if id ~= nil and (type(name) == "string" or type(rarity) == "string") then
+        -- DEBUG: Liat apa yang dikirim game
+        if DEBUG then print(string.format("[SPAWN] ID: %s | Nama: %s | Rarity: %s | Zona: %s", tostring(id), tostring(name), tostring(rarity), tostring(zone))) end
         queueAnimal(id, name or "Unknown", rarity, zone)
         return
     end
@@ -3773,7 +3796,7 @@ local function forceScan()
 end
 
 -- ============================================================
--- START / STOP (SCAN BERULANG)
+-- START / STOP
 -- ============================================================
 function buildZoneArray()
     local zonesArr = {}
@@ -3797,7 +3820,6 @@ local function startSnipe()
     local R = getRemotes(); if not R then return false, "Remote tidak ada!" end
     stopSnipe(); SNIPE.active = true; connectSpawn()
     
-    -- SCAN BERULANG (LOOPING)
     SNIPE.watchLoop = task.spawn(function()
         while SNIPE.active do
             pcall(function()
@@ -3807,14 +3829,14 @@ local function startSnipe()
                     RM.watch:FireServer(buildZoneArray())
                 end
             end)
-            task.wait(WATCH_INTERVAL) -- Scan tiap 0.5 detik
+            task.wait(WATCH_INTERVAL) 
         end
     end)
     return true
 end
 
 -- ============================================================
--- PANEL UI
+-- PANEL UI (TIDAK BERUBAH)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -4152,7 +4174,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v35 - Ancient Name Restored + Continuous Scan Active!")
+print("[SNIPE] ✅ v36 - Live Scan, 20s Queue, & Anti-Skip Logger Active!")
 
 end -- InstallSnipe
 InstallSnipe()
