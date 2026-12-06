@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v37 (ROBUST ENGINE - ANTI CRASH & ANTI DROP)
+-- AUTO SNIPE v40 (INSTANT SAT-SET + ID LOCK)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3552,10 +3552,10 @@ selectedZones = selectedZones or {}
 -- ===== PENGATURAN AWAL =====
 local DEBUG           = true   
 local SHOT_DELAY      = 0.1    
-local EGG_DELAY       = 1.5    -- Awal 1.5 detik (Bisa digeser di UI)
-local STALE_AFTER     = 20.0   -- Target hangus jika antre > 20 detik
-local WATCH_INTERVAL  = 1.5    -- Scan 1.5 detik (Biar server gak ngamuk)
-local RETRY_AFTER     = 10     -- Hewan yang udah ditembak baru bisa diantrein lg setelah 10 detik
+local EGG_DELAY       = 1.2    -- Jeda tembak (Slider UI) - Jangan terlalu rendah biar gak kena limit
+local STALE_AFTER     = 30.0   -- Antrean gak bakal basi (30 detik)
+local WATCH_INTERVAL  = 0.4    -- Scan cepat (0.4 detik)
+local RETRY_AFTER     = 10     -- Kunci ID selama 10 detik setelah ditembak
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3633,8 +3633,9 @@ for zoneId, zone in pairs(ZONE_DATA) do
 end
 
 local function getAnimalInfo(name, directRarity)
+    local finalRarity = nil
     if directRarity and type(directRarity) == "string" then
-        return normalizeRarity(directRarity), nil 
+        finalRarity = normalizeRarity(directRarity)
     end
 
     local cName = cleanName(name)
@@ -3647,21 +3648,20 @@ local function getAnimalInfo(name, directRarity)
         end
         if bestKey then 
             rar, zone = ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey]
-        else 
-            if cName:find("kuno") or cName:find("ancient") then
-                rar = "Ancient"
-            else
-                rar = "Unknown"
-            end
         end
     end
-    return rar, zone
+
+    if finalRarity then
+        return finalRarity, zone
+    end
+    return rar or "Unknown", zone
 end
 
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
     if count == 0 then return true end 
+    if rar == "Unknown" then return true end
     
     for selRar, isOn in pairs(SNIPE.rarities) do
         if isOn and string.lower(selRar) == string.lower(rar) then return true end
@@ -3670,62 +3670,57 @@ local function isRaritySelected(rar)
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (ANTI CRASH & ANTI DROP)
+-- LOGIKA PENEMBAKAN (INSTANT SAT-SET)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 
+-- Fungsi Eksekusi Tembak
+local function executeShot(target)
+    local R = getRemotes()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    
+    if R and hrp then
+        pcall(function() if R.fx then R.fx:FireServer(hrp.Position) end end)
+        pcall(function() R.shoot:FireServer(target.id, true) end)
+        lastShot[target.id] = os.clock()
+        
+        if DEBUG then print(string.format("[SNIPE] 🔫 Nembak %s (ID: %s)", target.name, tostring(target.id))) end
+        return true
+    end
+    return false
+end
+
+-- Loop Antrean
 task.spawn(function()
     while true do
-        -- pcall ini bakal nangkep kalau ada error, jadi loop GAK AKAN MATI TOTAL
         local success, err = pcall(function()
             if SNIPE.active and #firingQueue > 0 then
-                local target = firingQueue[1] -- Cek target terdepan TANPA membuangnya
+                local target = firingQueue[1]
                 local age = os.clock() - target.t
 
                 if age > STALE_AFTER then
-                    -- Buang target jika sudah basi banget (> 20 detik)
                     table.remove(firingQueue, 1)
                     inQueue[target.id] = nil
-                    if DEBUG then print(string.format("[SNIPE] 💨 Skip %s (Antrean Basi %.1fs)", target.name, age)) end
                 else
-                    local R = getRemotes()
-                    local char = LocalPlayer.Character
-                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                    
-                    if R and hrp then
-                        -- EKSEKUSI TEMBAK
+                    if executeShot(target) then
                         table.remove(firingQueue, 1)
                         inQueue[target.id] = nil
-                        lastShot[target.id] = os.clock()
-                        
-                        pcall(function() if R.fx then R.fx:FireServer(hrp.Position) end end)
-                        pcall(function() R.shoot:FireServer(target.id, true) end)
-                        
-                        if DEBUG then print(string.format("[SNIPE] 🔫 Nembak %s (Rarity: %s)", target.name, target.rarity or "Unknown")) end
-
-                        -- Jeda animasi egg
                         task.wait(SHOT_DELAY)
-                        task.wait(EGG_DELAY)
+                        task.wait(EGG_DELAY) -- Jeda animasi
                     else
-                        -- KARAKTER MATI / REMOTE HILANG
-                        -- TARGET TIDAK DIBUANG! Cuma nunggu karakter hidup.
-                        if DEBUG then print("[SNIPE] ⚠ Karakter mati. Menunggu respawn...") end
-                        task.wait(0.5)
+                        task.wait(0.2) -- Nunggu respawn karakter
                     end
                 end
             else
                 task.wait(0.1)
             end
         end)
-        
-        -- FITUR PENYELAMAT: Kalau script crash, dia bakal print error & lanjut
-        if not success then
-            warn("[SNIPE] Error di Mesin Penembak (Auto Restart): ", err)
-            task.wait(1)
-        end
+        if not success then warn("[SNIPE] Error:", err); task.wait(1) end
     end
 end)
 
+-- Fungsi Masuk Antrean (Dipanggil saat server kirim data)
 local function queueAnimal(id, name, directRarity, directZone)
     if inQueue[id] then return end
     local last = lastShot[id]
@@ -3734,17 +3729,24 @@ local function queueAnimal(id, name, directRarity, directZone)
     local rar, zoneId = getAnimalInfo(name, directRarity)
     if directZone then zoneId = tonumber(directZone) or directZone end
 
+    -- Filter Rarity
     if not isRaritySelected(rar) then return end
 
+    -- Filter Zona
     local hasZones = false
     for _, isSel in pairs(selectedZones) do if isSel then hasZones = true; break end end
-    if hasZones then
-        local zoneName = zoneId and ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
-        if zoneId ~= nil then
-            if not (selectedZones["Zona " .. tostring(zoneId)] or (zoneName and selectedZones[zoneName])) then return end
-        end
+    if hasZones and zoneId ~= nil then
+        local isZoneSelected = false
+        if selectedZones["Zona " .. tostring(zoneId)] then isZoneSelected = true end
+        local zoneName = nil
+        if type(zoneId) == "number" and ZONE_DATA[zoneId] then zoneName = ZONE_DATA[zoneId].name
+        elseif type(zoneId) == "string" then zoneName = zoneId end
+        if zoneName and selectedZones[zoneName] then isZoneSelected = true end
+        
+        if not isZoneSelected then return end
     end
 
+    -- Masukkan ke Antrean
     inQueue[id] = true
     table.insert(firingQueue, { id = id, name = name, rarity = rar, rank = RARITY_RANK[rar] or 0, t = os.clock() })
     
@@ -3752,17 +3754,22 @@ local function queueAnimal(id, name, directRarity, directZone)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
     end)
+    
+    -- FITUR SAT-SET: Kalau antrean kosong (baru masuk 1), eksekusi langsung!
+    if #firingQueue == 1 and not SNIPE.isFiring then
+        -- Loop di atas akan otomatis nangkep ini dalam 0.1 detik
+    end
 end
 
 -- ============================================================
 -- LISTENER & SCAN
 -- ============================================================
 local function extractAnimals(v, depth)
-    if type(v) ~= "table" or depth > 3 then return end
-    local id = v.Id or v.id or v.ID
-    local name = v.Name or v.name or v.AnimalName or v.animalName
-    local rarity = v.Rarity or v.rarity
-    local zone = v.Zone or v.zone or v.ZoneId or v.zoneId 
+    if type(v) ~= "table" or depth > 5 then return end 
+    local id = v.Id or v.id or v.ID or v.uid
+    local name = v.Name or v.name or v.AnimalName or v.animalName or v.DisplayName
+    local rarity = v.Rarity or v.rarity or v.Tier or v.tier
+    local zone = v.Zone or v.zone or v.ZoneId or v.zoneId or v.ZoneID
     
     if id ~= nil and (type(name) == "string" or type(rarity) == "string") then
         queueAnimal(id, name or "Unknown", rarity, zone)
@@ -3787,7 +3794,6 @@ local function forceScan()
     if not SNIPE.active then return end
     if os.clock() - lastScan < 0.5 then return end 
     lastScan = os.clock()
-    
     task.spawn(function()
         local RM = getRemotes()
         if RM then
@@ -3861,7 +3867,7 @@ local function loadSniperPanel()
         end)
     end
 
-    -- FARM (ZONA)
+    -- FARM
     createUiOnlySectionLabel("FARM", order); order += 1
     local dropdownRow = Instance.new("Frame")
     dropdownRow.Size = UDim2.new(1, -10, 0, 42); dropdownRow.BackgroundColor3 = Colors.Slot
@@ -4078,7 +4084,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Robust Live Scan"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Instant Sat-Set Mode"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4099,7 +4105,7 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Robust Live Scan"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Instant Sat-Set Mode"; descLabel.TextColor3 = Colors.SubText; return
             end
             forceScan()
         else stopSnipe() end
@@ -4176,7 +4182,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v37 - Robust Engine Active! Script dijamin tidak akan mati total.")
+print("[SNIPE] ✅ v40 - Instant Sat-Set Mode Active! ID Lock & Queue System Ready.")
 
 end -- InstallSnipe
 InstallSnipe()
