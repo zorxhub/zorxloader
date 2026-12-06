@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v25 (ANTI SPAM ANIMASI EGG + SMART DELAY)
+-- AUTO SNIPE v27 (FAST & ACCURATE MODE)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3550,10 +3550,11 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN (UBAH DI SINI) =====
 local DEBUG           = true   -- Set true buat liat log di F9
-local SHOT_DELAY      = 1.0    -- Jeda dasar antar tembakan (detik)
-local EGG_DELAY       = 3.5    -- Jeda tunggu animasi egg pecah (detik) - INI KUNCINYA
-local STALE_AFTER     = 4.0    -- Target hangus jika umurnya > 4 detik
-local WATCH_INTERVAL  = 0.8    -- Interval request HerdWatch
+local SHOT_DELAY      = 0.5    -- Dipercepat (sebelumnya 1.0)
+local EGG_DELAY       = 2.0    -- Dipercepat (sebelumnya 3.5), standar animasi egg
+local STALE_AFTER     = 6.0    -- Dinaikkan biar target gak gampang hangus
+local WATCH_INTERVAL  = 0.3    -- Dipercepat (sebelumnya 0.8), request spawn lebih sering
+local RETRY_AFTER     = 5      -- Bisa nembak ID yang sama setelah 5 detik
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3650,20 +3651,17 @@ local function isRaritySelected(rar)
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (SMART DELAY UNTUK ANIMASI EGG)
+-- LOGIKA PENEMBAKAN (FAST LOOP)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 
 task.spawn(function()
     while true do
-        task.wait(0.2) -- Cegah lag
-        
         if SNIPE.active and #firingQueue > 0 then
             local target = table.remove(firingQueue, 1)
             inQueue[target.id] = nil
             local age = os.clock() - target.t
 
-            -- Cek target basi
             if age > STALE_AFTER then
                 if DEBUG then print(string.format("[SNIPE] 💨 Skip %s (Telat %.1fs)", target.name, age)) end
             else
@@ -3679,17 +3677,20 @@ task.spawn(function()
                     
                     if DEBUG then print(string.format("[SNIPE] 🔫 Nembak %s...", target.name)) end
 
-                    -- JEDA 1: Tunggu server konfirmasi tembakan
+                    -- Jeda super singkat antar remote
                     task.wait(SHOT_DELAY)
 
-                    -- JEDA 2: Tunggu animasi egg pecah selesai (PENTING!)
-                    if DEBUG then print(string.format("[SNIPE] 🥚 Menunggu animasi egg (%.1fs)...", EGG_DELAY)) end
+                    -- Jeda animasi egg
+                    if DEBUG then print(string.format("[SNIPE] 🥚 Nunggu egg (%.1fs)...", EGG_DELAY)) end
                     task.wait(EGG_DELAY)
 
                 else
-                    task.wait(0.5) -- Tunggu karakter respawn
+                    task.wait(0.5)
                 end
             end
+        else
+            -- HANYA TIDUR kalau antrean kosong (Gak buang waktu)
+            task.wait(0.1)
         end
     end
 end)
@@ -3697,7 +3698,7 @@ end)
 local function queueAnimal(id, name, directRarity)
     if inQueue[id] then return end
     local last = lastShot[id]
-    if last and os.clock() - last < 10 then return end -- Jeda 10 detik untuk ID yang sama
+    if last and os.clock() - last < RETRY_AFTER then return end
 
     local rar, zoneId = getAnimalInfo(name)
     if directRarity and type(directRarity) == "string" then rar = directRarity end
@@ -3713,6 +3714,8 @@ local function queueAnimal(id, name, directRarity)
 
     inQueue[id] = true
     table.insert(firingQueue, { id = id, name = name, rank = RARITY_RANK[rar] or 0, t = os.clock() })
+    
+    -- Urutkan berdasarkan Rank (Rarity tertinggi duluan)
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
@@ -3786,7 +3789,7 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI (CACHE & CEPAT)
+-- PANEL UI (CACHE & CEPAT) - SAMA SEPERTI SEBELUMNYA
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -3937,24 +3940,12 @@ local function loadSniperPanel()
     rPad.PaddingTop = UDim.new(0, 5); rPad.PaddingBottom = UDim.new(0, 5)
     rPad.PaddingLeft = UDim.new(0, 5); rPad.PaddingRight = UDim.new(0, 5)
 
-    local function getAvailableRarities()
-        local available, hasZone = {}, false
-        for i = 1, 18 do
-            if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then
-                hasZone = true; for rar, _ in pairs(ZONE_DATA[i].rarities) do available[rar] = true end
-            end
-        end
-        if not hasZone then for _, rar in ipairs(RARITY_LIST) do available[rar] = true end end
-        return available
-    end
     local function updateRarityDisplay()
         local count = 0; for _, sel in pairs(SNIPE.rarities) do if sel then count += 1 end end
         rBox.Text = (count == 0) and "Pilih Rarty" or (tostring(count) .. " Rarty dipilih")
     end
 
     local function refreshRarityPopup()
-        local available = getAvailableRarities()
-        for rar, sel in pairs(SNIPE.rarities) do if sel and not available[rar] then SNIPE.rarities[rar] = nil end end
         updateRarityDisplay()
 
         if #cachedRarityButtons == 0 then
@@ -3984,15 +3975,11 @@ local function loadSniperPanel()
 
         for _, btn in ipairs(cachedRarityButtons) do
             local rar = btn:GetAttribute("RarityName")
-            local isVisible = available[rar] == true
-            btn.Visible = isVisible
-            if isVisible then
-                local isSelected = SNIPE.rarities[rar] == true
-                btn.Text = (isSelected and "✓  " or "    ") .. rar
-                btn.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
-                btn.BackgroundTransparency = isSelected and 0 or 1
-                btn.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
-            end
+            local isSelected = SNIPE.rarities[rar] == true
+            btn.Text = (isSelected and "✓  " or "    ") .. rar
+            btn.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
+            btn.BackgroundTransparency = isSelected and 0 or 1
+            btn.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
         end
     end
 
@@ -4019,7 +4006,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Tunggu Egg Pecah"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Fast Mode (Egg Safe)"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4040,7 +4027,7 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Tunggu Egg Pecah"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Fast Mode (Egg Safe)"; descLabel.TextColor3 = Colors.SubText; return
             end
         else stopSnipe() end
         toggle.Text = isOn and "✓" or ""
@@ -4050,7 +4037,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v25 Egg-Wait Mode Active!")
+print("[SNIPE] ✅ v27 Fast Mode Active!")
 
 end -- InstallSnipe
 InstallSnipe()
