@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v45 (TOMBOL FIXED - NO LAG - ACTIVATED EVENT)
+-- AUTO SNIPE v46 (FIXED TOMBOL & SCOPE ERROR)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3551,7 +3551,7 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN AWAL =====
 local DEBUG           = true   
-local EGG_DELAY       = 0.5    -- Default 0.5 detik (Ngebut)
+local EGG_DELAY       = 0.5    
 local STALE_AFTER     = 30.0   
 local WATCH_INTERVAL  = 0.2    
 local RETRY_AFTER     = 5      
@@ -3561,8 +3561,12 @@ local SNIPE = {
     watchLoop = nil, spawnConn = nil, connectedSpawn = nil
 }
 
+-- Antrean dideklarasikan di atas biar gak error
+local firingQueue, inQueue, lastShot = {}, {}, {}
+local isFiring = false 
+
 -- ============================================================
--- REMOTES
+-- REMOTES & DATABASE
 -- ============================================================
 local function getRemotes()
     local cur = SNIPE.remotes
@@ -3579,9 +3583,6 @@ local function getRemotes()
     return SNIPE.remotes
 end
 
--- ============================================================
--- DATA ZONA & RARITY
--- ============================================================
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
     [2] = { name = "Forest", rarities = { Common={"Mushroom Man","Fox"}, Uncommon={"Owl","Deer","Boar"}, Rare={"Bear","Moose"}, Epic={"Forest Stag"} }},
@@ -3660,12 +3661,68 @@ local function isRaritySelected(rar)
     return false
 end
 
--- ============================================================
--- LOGIKA PENEMBAKAN (MURNI & RINGAN)
--- ============================================================
-local firingQueue, inQueue, lastShot = {}, {}, {}
-local isFiring = false 
+local function buildZoneArray()
+    local zonesArr = {}
+    for i = 1, 18 do
+        if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then table.insert(zonesArr, i) end
+    end
+    if #zonesArr == 0 then for i = 1, 18 do table.insert(zonesArr, i) end end
+    return zonesArr
+end
 
+-- ============================================================
+-- LOGIKA START/STOP DIPERBAIKI URUTANNYA
+-- ============================================================
+local function stopSnipe()
+    SNIPE.active = false
+    firingQueue = {}
+    inQueue = {}
+    isFiring = false
+    if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
+    SNIPE.connectedSpawn = nil
+    if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
+end
+
+local function startSnipe()
+    local R = getRemotes(); if not R then return false, "Remote tidak ada!" end
+    stopSnipe() -- Sekarang aman karena stopSnipe udah didefinisikan di atas
+    SNIPE.active = true
+    
+    if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect() end
+    SNIPE.connectedSpawn = R.spawn
+    SNIPE.spawnConn = R.spawn.OnClientEvent:Connect(function(...)
+        if not SNIPE.active then return end
+        local args = table.pack(...)
+        pcall(function() for i = 1, args.n do extractAnimals(args[i], 0) end end)
+    end)
+    
+    SNIPE.watchLoop = task.spawn(function()
+        while SNIPE.active do
+            pcall(function()
+                local RM = getRemotes()
+                if RM then
+                    if SNIPE.connectedSpawn ~= RM.spawn then 
+                        -- Re-connect kalau remote berubah
+                        if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect() end
+                        SNIPE.connectedSpawn = RM.spawn
+                        SNIPE.spawnConn = RM.spawn.OnClientEvent:Connect(function(...)
+                            if not SNIPE.active then return end
+                            local args = table.pack(...)
+                            pcall(function() for i = 1, args.n do extractAnimals(args[i], 0) end end)
+                        end)
+                    end
+                    RM.watch:FireServer(buildZoneArray())
+                end
+            end)
+            task.wait(WATCH_INTERVAL) 
+        end
+    end)
+    return true
+end
+
+-- ============================================================
+-- LOGIKA PENEMBAKAN (DIDEFINISIKAN DI ATAS UI)
+-- ============================================================
 local function executeShot(target)
     local R = getRemotes()
     local char = LocalPlayer.Character
@@ -3697,7 +3754,7 @@ local function processQueue()
                 if executeShot(target) then
                     table.remove(firingQueue, 1)
                     inQueue[target.id] = nil
-                    task.wait(EGG_DELAY) -- Jeda dari slider
+                    task.wait(EGG_DELAY)
                 else
                     task.wait(0.1)
                 end
@@ -3740,9 +3797,6 @@ local function queueAnimal(id, name, directRarity, directZone)
     processQueue()
 end
 
--- ============================================================
--- LISTENER & SCAN
--- ============================================================
 local function extractAnimals(v, depth)
     if type(v) ~= "table" or depth > 5 then return end 
     local id = v.Id or v.id or v.ID or v.uid
@@ -3757,17 +3811,6 @@ local function extractAnimals(v, depth)
     for _, child in pairs(v) do extractAnimals(child, depth + 1) end
 end
 
-local function connectSpawn()
-    if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect() end
-    local R = getRemotes(); if not R then return end
-    SNIPE.connectedSpawn = R.spawn
-    SNIPE.spawnConn = R.spawn.OnClientEvent:Connect(function(...)
-        if not SNIPE.active then return end
-        local args = table.pack(...)
-        pcall(function() for i = 1, args.n do extractAnimals(args[i], 0) end end)
-    end)
-end
-
 local lastScan = 0
 local function forceScan()
     if not SNIPE.active then return end
@@ -3776,52 +3819,22 @@ local function forceScan()
     task.spawn(function()
         local RM = getRemotes()
         if RM then
-            if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
+            if SNIPE.connectedSpawn ~= RM.spawn then 
+                if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect() end
+                SNIPE.connectedSpawn = RM.spawn
+                SNIPE.spawnConn = RM.spawn.OnClientEvent:Connect(function(...)
+                    if not SNIPE.active then return end
+                    local args = table.pack(...)
+                    pcall(function() for i = 1, args.n do extractAnimals(args[i], 0) end end)
+                end)
+            end
             RM.watch:FireServer(buildZoneArray())
         end
     end)
 end
 
-local function startSnipe()
-    local R = getRemotes(); if not R then return false, "Remote tidak ada!" end
-    stopSnipe(); SNIPE.active = true; connectSpawn()
-    
-    SNIPE.watchLoop = task.spawn(function()
-        while SNIPE.active do
-            pcall(function()
-                local RM = getRemotes()
-                if RM then
-                    if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
-                    RM.watch:FireServer(buildZoneArray())
-                end
-            end)
-            task.wait(WATCH_INTERVAL) 
-        end
-    end)
-    return true
-end
-
-local function stopSnipe()
-    SNIPE.active = false
-    firingQueue = {}
-    inQueue = {}
-    isFiring = false
-    if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
-    SNIPE.connectedSpawn = nil
-    if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
-end
-
-function buildZoneArray()
-    local zonesArr = {}
-    for i = 1, 18 do
-        if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then table.insert(zonesArr, i) end
-    end
-    if #zonesArr == 0 then for i = 1, 18 do table.insert(zonesArr, i) end end
-    return zonesArr
-end
-
 -- ============================================================
--- PANEL UI (FIXED BUTTON)
+-- PANEL UI (AMAN DARI ERROR)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -4070,7 +4083,7 @@ local function loadSniperPanel()
     toggle.BackgroundColor3 = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
     toggle.BorderSizePixel = 0; toggle.Text = enabled and "✓" or ""; toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
     toggle.Font = Enum.Font.GothamBlack; toggle.TextSize = 16; toggle.AutoButtonColor = false
-    toggle.ZIndex = 1000 -- SUPER TINGGI BIAR GAK KETUTUP
+    toggle.ZIndex = 1000
     toggle.Parent = card
     Instance.new("UICorner", toggle).CornerRadius = UDim.new(0, 6)
     
@@ -4079,7 +4092,6 @@ local function loadSniperPanel()
     toggleStroke.ZIndex = 1001
     if registerBorder then registerBorder(toggleStroke) end
 
-    -- MENGGUNAKAN ACTIVATED BIAR PASTI BISA DIKLIK
     toggle.Activated:Connect(function()
         print("[SNIPE UI] Tombol Auto Snipe diklik!")
         local isOn = not SNIPE.active
@@ -4103,7 +4115,7 @@ local function loadSniperPanel()
         print("[SNIPE UI] Status Auto Snipe:", isOn)
     end)
 
-    -- === UI SLIDER KECEPATAN ===
+    -- UI SLIDER KECEPATAN
     local sliderRow = Instance.new("Frame")
     sliderRow.Size = UDim2.new(1, -10, 0, 46); sliderRow.BackgroundColor3 = Colors.Slot
     sliderRow.BorderSizePixel = 0; sliderRow.LayoutOrder = order; order += 1; sliderRow.Parent = Scroll
@@ -4172,7 +4184,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v45 - Tombol FIXED pake Activated. Coba klik sekarang!")
+print("[SNIPE] ✅ v46 - Error Line 3821 FIXED. Tombol sudah normal.")
 
 end -- InstallSnipe
 InstallSnipe()
