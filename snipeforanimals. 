@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v33 (FINAL - ANTI RATE LIMIT + UNKNOWN HUNTER)
+-- AUTO SNIPE v35 (FINAL - ANCIENT FIX + CONTINUOUS SCAN)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3552,9 +3552,9 @@ selectedZones = selectedZones or {}
 -- ===== PENGATURAN AWAL =====
 local DEBUG           = true   
 local SHOT_DELAY      = 0.1    
-local EGG_DELAY       = 2.0    -- Awal 2 detik (Aman dari limit)
-local STALE_AFTER     = 8.0    -- Waktu hewan bertahan di antrean (diperlama)
-local WATCH_INTERVAL  = 0.8    -- Minta data spawn tiap 0.8 detik (Aman)
+local EGG_DELAY       = 2.0    -- Default jeda tembak (bisa digeser)
+local STALE_AFTER     = 8.0    -- Target hangus jika antre lama
+local WATCH_INTERVAL  = 0.5    -- Scan berulang tiap 0.5 detik (Cepat & Aman)
 local RETRY_AFTER     = 5      
 
 local SNIPE = {
@@ -3581,7 +3581,7 @@ local function getRemotes()
 end
 
 -- ============================================================
--- DATA ZONA & RARITY (DATABASE ASLI KAMU)
+-- DATA ZONA & RARITY (ANCIENT ASLI)
 -- ============================================================
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
@@ -3604,8 +3604,7 @@ local ZONE_DATA = {
     [18] = { name = "Alien Planet", rarities = { Ancient={"Float Beast"}, Divine={"Alien Hound","Hammer Raptor"}, Ethereal={"Six-Arm Ape","Nebula Ray"}, Cosmic={"Acid Rex","Plasma Dragon"}, Eternal={"Antenna Elk"} }},
 }
 
--- DITAMBAHKAN "Unknown" BIAR BISA DICENTANG BUAT HEWAN BARU
-local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event","Unknown"}
+local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
 local RARITY_RANK = {}
 for i, r in ipairs(RARITY_LIST) do RARITY_RANK[r] = i end
 
@@ -3614,6 +3613,14 @@ local function cleanName(n)
     n = tostring(n):lower()
     n = n:gsub("%s*#%d+",""):gsub("%s*%(.*%)",""):gsub("%s*%[.*%]","")
     return (n:gsub("[^a-z0-9]", ""))
+end
+
+-- FITUR AUTO-TRANSLATE: Kalau game kirim "Kuno", ubah jadi "Ancient"
+local function normalizeRarity(rar)
+    if not rar then return "Unknown" end
+    local lower = string.lower(tostring(rar))
+    if lower == "kuno" then return "Ancient" end
+    return (lower:gsub("^%l", string.upper))
 end
 
 local ANIMAL_RARITY_MAP, ANIMAL_ZONE_MAP = {}, {}
@@ -3643,17 +3650,16 @@ end
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
-    if count == 0 then return true end -- Jika kosong, tembak semua
+    if count == 0 then return true end 
     
-    local lowerRar = string.lower(rar)
     for selRar, isOn in pairs(SNIPE.rarities) do
-        if isOn and string.lower(selRar) == lowerRar then return true end
+        if isOn and string.lower(selRar) == string.lower(rar) then return true end
     end
     return false
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN
+-- LOGIKA PENEMBAKAN (LIVE SNIPE)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 
@@ -3674,7 +3680,7 @@ task.spawn(function()
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     lastShot[target.id] = os.clock()
                     
-                    if DEBUG then print(string.format("[SNIPE] 🔫 Nembak %s", target.name)) end
+                    if DEBUG then print(string.format("[SNIPE] 🔫 Nembak %s (Rarity: %s)", target.name, target.rarity or "Unknown")) end
 
                     task.wait(SHOT_DELAY)
                     task.wait(EGG_DELAY)
@@ -3695,10 +3701,10 @@ local function queueAnimal(id, name, directRarity, directZone)
 
     local rar, zoneId = getAnimalInfo(name)
     
-    -- Prioritas 1: Rarity dari game (jika dikirim)
-    if directRarity and type(directRarity) == "string" then rar = directRarity end
+    if directRarity and type(directRarity) == "string" then 
+        rar = normalizeRarity(directRarity)
+    end
     
-    -- Prioritas 2: Zona dari game (jika dikirim)
     if directZone then zoneId = tonumber(directZone) or directZone end
 
     if not isRaritySelected(rar) then return end
@@ -3707,7 +3713,6 @@ local function queueAnimal(id, name, directRarity, directZone)
     for _, isSel in pairs(selectedZones) do if isSel then hasZones = true; break end end
     if hasZones then
         local zoneName = zoneId and ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
-        -- Jika zoneId ada, cek filter. Kalau tidak ada, biarkan lolos (biar gak skip hewan baru)
         if zoneId ~= nil then
             if not (selectedZones["Zona " .. tostring(zoneId)] or (zoneName and selectedZones[zoneName])) then 
                 return 
@@ -3716,7 +3721,7 @@ local function queueAnimal(id, name, directRarity, directZone)
     end
 
     inQueue[id] = true
-    table.insert(firingQueue, { id = id, name = name, rank = RARITY_RANK[rar] or 0, t = os.clock() })
+    table.insert(firingQueue, { id = id, name = name, rarity = rar, rank = RARITY_RANK[rar] or 0, t = os.clock() })
     
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
@@ -3725,14 +3730,14 @@ local function queueAnimal(id, name, directRarity, directZone)
 end
 
 -- ============================================================
--- LISTENER HERDSPAWN (BISA BACA ZONA DARI GAME)
+-- LISTENER HERDSPAWN & SCAN BERULANG
 -- ============================================================
 local function extractAnimals(v, depth)
     if type(v) ~= "table" or depth > 3 then return end
     local id = v.Id or v.id or v.ID
     local name = v.Name or v.name or v.AnimalName or v.animalName
     local rarity = v.Rarity or v.rarity
-    local zone = v.Zone or v.zone or v.ZoneId or v.zoneId -- Baca zona langsung dari server
+    local zone = v.Zone or v.zone or v.ZoneId or v.zoneId 
     
     if id ~= nil and (type(name) == "string" or type(rarity) == "string") then
         queueAnimal(id, name or "Unknown", rarity, zone)
@@ -3752,11 +3757,10 @@ local function connectSpawn()
     end)
 end
 
--- SCANNER ANTI SPAM
 local lastScan = 0
 local function forceScan()
     if not SNIPE.active then return end
-    if os.clock() - lastScan < 1.0 then return end -- Jeda 1 detik biar server gak ngamuk
+    if os.clock() - lastScan < 1.0 then return end 
     lastScan = os.clock()
     
     task.spawn(function()
@@ -3769,7 +3773,7 @@ local function forceScan()
 end
 
 -- ============================================================
--- START / STOP
+-- START / STOP (SCAN BERULANG)
 -- ============================================================
 function buildZoneArray()
     local zonesArr = {}
@@ -3793,6 +3797,7 @@ local function startSnipe()
     local R = getRemotes(); if not R then return false, "Remote tidak ada!" end
     stopSnipe(); SNIPE.active = true; connectSpawn()
     
+    -- SCAN BERULANG (LOOPING)
     SNIPE.watchLoop = task.spawn(function()
         while SNIPE.active do
             pcall(function()
@@ -3802,7 +3807,7 @@ local function startSnipe()
                     RM.watch:FireServer(buildZoneArray())
                 end
             end)
-            task.wait(WATCH_INTERVAL) -- 0.8 detik (Aman)
+            task.wait(WATCH_INTERVAL) -- Scan tiap 0.5 detik
         end
     end)
     return true
@@ -3973,7 +3978,6 @@ local function loadSniperPanel()
             end
         end
         if not hasZone then for _, rar in ipairs(RARITY_LIST) do available[rar] = true end end
-        available["Unknown"] = true -- Selalu tampilkan Unknown
         return available
     end
 
@@ -4050,7 +4054,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Anti-Limit Mode"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Live Scan Mode"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4071,7 +4075,7 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Anti-Limit Mode"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Live Scan Mode"; descLabel.TextColor3 = Colors.SubText; return
             end
             forceScan()
         else stopSnipe() end
@@ -4108,7 +4112,6 @@ local function loadSniperPanel()
     Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
 
     local barFill = Instance.new("Frame")
-    -- Rentang slider 1.0s (Kiri) sampai 4.0s (Kanan)
     local initPct = (EGG_DELAY - 1.0) / (4.0 - 1.0)
     barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
     barFill.BorderSizePixel = 0; barFill.Parent = barBg
@@ -4138,7 +4141,6 @@ local function loadSniperPanel()
             knob.Position = UDim2.new(pct, 0, 0.5, 0)
             barFill.Size = UDim2.new(pct, 0, 1, 0)
             
-            -- Rumus baru: 1.0s (Cepat) ke 4.0s (Aman)
             local newDelay = 1.0 + (4.0 - 1.0) * pct
             newDelay = math.floor(newDelay * 10 + 0.5) / 10
             
@@ -4150,7 +4152,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v33 ANTI-BERHENTI - Default Jeda 2s (Aman).")
+print("[SNIPE] ✅ v35 - Ancient Name Restored + Continuous Scan Active!")
 
 end -- InstallSnipe
 InstallSnipe()
