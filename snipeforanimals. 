@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v30 (ULTRA FAST + PRIORITY MULTI-RARITY)
+-- AUTO SNIPE v32 (FINAL FIX - DATABASE ASLI + ANTIFREEZE)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3549,13 +3549,13 @@ local UserInputService = game:GetService("UserInputService")
 
 selectedZones = selectedZones or {}
 
--- ===== PENGATURAN AWAL (FAST MODE) =====
+-- ===== PENGATURAN AWAL =====
 local DEBUG           = true   
-local SHOT_DELAY      = 0.1    -- Jeda antar remote super singkat
-local EGG_DELAY       = 1.0    -- Default 1 detik (Cepat)
-local STALE_AFTER     = 4.0    -- Target hangus jika umurnya > 4 detik
-local WATCH_INTERVAL  = 0.2    -- Cek spawn tiap 0.2 detik (Sangat responsif)
-local RETRY_AFTER     = 3      -- Bisa nembak ID yang sama setelah 3 detik
+local SHOT_DELAY      = 0.1    
+local EGG_DELAY       = 1.0    -- Default 1 detik
+local STALE_AFTER     = 5.0    
+local WATCH_INTERVAL  = 0.2    
+local RETRY_AFTER     = 3      
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3581,7 +3581,7 @@ local function getRemotes()
 end
 
 -- ============================================================
--- DATA ZONA & RARITY
+-- DATA ZONA & RARITY (PERSIS DARI KAMU)
 -- ============================================================
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
@@ -3652,21 +3652,18 @@ local function isRaritySelected(rar)
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN & PRIORITAS (HIGHEST FIRST)
+-- LOGIKA PENEMBAKAN (MURNI & ANTI HANG)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 
 task.spawn(function()
     while true do
         if SNIPE.active and #firingQueue > 0 then
-            -- AMBIL TARGET TERATAS (RANK TERTINGGI)
             local target = table.remove(firingQueue, 1)
             inQueue[target.id] = nil
             local age = os.clock() - target.t
 
-            if age > STALE_AFTER then
-                if DEBUG then print(string.format("[SNIPE] 💨 Skip %s (Telat %.1fs)", target.name, age)) end
-            else
+            if age <= STALE_AFTER then
                 local R = getRemotes()
                 local char = LocalPlayer.Character
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -3676,10 +3673,10 @@ task.spawn(function()
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     lastShot[target.id] = os.clock()
                     
-                    if DEBUG then print(string.format("[SNIPE] 🔫 Nembak %s (Rank: %d)", target.name, target.rank)) end
+                    if DEBUG then print(string.format("[SNIPE] 🔫 Nembak %s", target.name)) end
 
-                    task.wait(SHOT_DELAY) -- Jeda kirim remote
-                    task.wait(EGG_DELAY)  -- Jeda animasi egg
+                    task.wait(SHOT_DELAY)
+                    task.wait(EGG_DELAY)
                 else
                     task.wait(0.2)
                 end
@@ -3704,13 +3701,17 @@ local function queueAnimal(id, name, directRarity)
     for _, isSel in pairs(selectedZones) do if isSel then hasZones = true; break end end
     if hasZones then
         local zoneName = zoneId and ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
-        if not (zoneId and (selectedZones["Zona " .. tostring(zoneId)] or (zoneName and selectedZones[zoneName]))) then return end
+        -- PERBAIKAN: Jika zoneId nil, script tetap lolosin jika nama zona gak diketahui (biar gak skip hewan baru)
+        if zoneId ~= nil then
+            if not (selectedZones["Zona " .. tostring(zoneId)] or (zoneName and selectedZones[zoneName])) then 
+                return 
+            end
+        end
     end
 
     inQueue[id] = true
     table.insert(firingQueue, { id = id, name = name, rank = RARITY_RANK[rar] or 0, t = os.clock() })
     
-    -- LOGIKA BERGILIR: Urutkan dari Rank Tertinggi ke Terendah
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
@@ -3743,10 +3744,22 @@ local function connectSpawn()
     end)
 end
 
+-- SCANNER (ANTI-FREEZE)
+local function forceScan()
+    if not SNIPE.active then return end
+    task.spawn(function() -- Pakai task.spawn biar UI gak hang saat klik
+        local RM = getRemotes()
+        if RM then
+            if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
+            RM.watch:FireServer(buildZoneArray())
+        end
+    end)
+end
+
 -- ============================================================
 -- START / STOP
 -- ============================================================
-local function buildZoneArray()
+function buildZoneArray()
     local zonesArr = {}
     for i = 1, 18 do
         if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then table.insert(zonesArr, i) end
@@ -3784,7 +3797,7 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI
+-- PANEL UI (TANPA LOGIKA BERAT)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -3881,6 +3894,7 @@ local function loadSniperPanel()
                 if zoneName == "None" then table.clear(selectedZones) else selectedZones[zoneName] = not selectedZones[zoneName] or nil end
                 updateZoneDisplay(); refreshZonePopup()
                 if rPopupVisible then refreshRarityPopup() end
+                forceScan() 
             end)
         end
     end
@@ -3955,7 +3969,7 @@ local function loadSniperPanel()
         rBox.Text = (count == 0) and "Pilih Rarty" or (tostring(count) .. " Rarty dipilih")
     end
 
-    local function refreshRarityPopup()
+    function refreshRarityPopup()
         local available = getAvailableRarities()
         for rar, sel in pairs(SNIPE.rarities) do if sel and not available[rar] then SNIPE.rarities[rar] = nil end end
         updateRarityDisplay()
@@ -3979,6 +3993,7 @@ local function loadSniperPanel()
                         btn.BackgroundTransparency = sel and 0 or 1
                         btn.TextColor3 = sel and Color3.fromRGB(28, 28, 34) or Colors.Text
                     end
+                    forceScan()
                 end)
                 item:SetAttribute("RarityName", rar)
                 table.insert(cachedRarityButtons, item)
@@ -4022,7 +4037,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Fast Mode (Highest First)"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Hardspawn Mode"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4043,15 +4058,16 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Fast Mode (Highest First)"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Hardspawn Mode"; descLabel.TextColor3 = Colors.SubText; return
             end
+            forceScan()
         else stopSnipe() end
         toggle.Text = isOn and "✓" or ""
         toggle.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
         toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     end)
 
-    -- === UI SLIDER KECEPATAN (0.5s - 3.0s) ===
+    -- === UI SLIDER KECEPATAN ===
     local sliderRow = Instance.new("Frame")
     sliderRow.Size = UDim2.new(1, -10, 0, 46); sliderRow.BackgroundColor3 = Colors.Slot
     sliderRow.BorderSizePixel = 0; sliderRow.LayoutOrder = order; order += 1; sliderRow.Parent = Scroll
@@ -4079,7 +4095,7 @@ local function loadSniperPanel()
     Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
 
     local barFill = Instance.new("Frame")
-    local initPct = (EGG_DELAY - 0.5) / (3.0 - 0.5) -- PERSENTASE BARU (MIN 0.5, MAX 3.0)
+    local initPct = (EGG_DELAY - 0.5) / (3.0 - 0.5)
     barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
     barFill.BorderSizePixel = 0; barFill.Parent = barBg
     Instance.new("UICorner", barFill).CornerRadius = UDim.new(0, 4)
@@ -4108,7 +4124,6 @@ local function loadSniperPanel()
             knob.Position = UDim2.new(pct, 0, 0.5, 0)
             barFill.Size = UDim2.new(pct, 0, 1, 0)
             
-            -- RUMUS BARU: Geser kiri (0.5s) sampai Kanan (3.0s)
             local newDelay = 0.5 + (3.0 - 0.5) * pct
             newDelay = math.floor(newDelay * 10 + 0.5) / 10
             
@@ -4120,7 +4135,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v30 Ultra Fast Active! Highest Rank Priority & 0.5s Min Speed.")
+print("[SNIPE] ✅ v32 FINAL - Database Asli & Antifreeze Ready!")
 
 end -- InstallSnipe
 InstallSnipe()
