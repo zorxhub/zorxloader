@@ -3538,24 +3538,32 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE FINAL v20 (INSTANT SHOT + ANTI-MACET)
+-- AUTO SNIPE FINAL v20 (SMOOTH MODE + ANTI-BAN + AUTO RECONNECT)
 -- ============================================================
--- Dibungkus fungsi supaya local-nya tidak menghabiskan batas 200 local milik hub
 local function InstallSnipe()
 
 local SR_Services = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
+local RunService  = game:GetService("RunService")
 local LocalPlayer = game.Players.LocalPlayer
 
--- Pastikan selectedZones selalu ada (dipakai UI dan logika snipe)
 selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN (boleh diubah) =====
-local DEBUG          = false -- true = tampilkan log tiap tembakan di console
-local MAX_PER_SEC    = 10    -- batas tembakan per detik, hanya untuk mencegah banjir. 0 = tanpa batas
-local WATCH_INTERVAL = 0.3   -- interval kirim HerdWatch (detik). Makin kecil = deteksi makin cepat
-local STALE_AFTER    = 5     -- target yang menunggu lebih dari ini dibuang (detik)
-local RETRY_AFTER    = 1     -- ID yang sama boleh ditembak ulang setelah ini (detik)
+local DEBUG           = false
+local SHOT_DELAY      = 1.1
+local SHOT_JITTER     = 0.35
+local BURST_LIMIT     = 6
+local BURST_REST_MIN  = 4.0
+local BURST_REST_MAX  = 5.5
+local WATCH_INTERVAL  = 0.8
+local WATCH_JITTER    = 0.15
+local STALE_AFTER     = 6
+local RETRY_AFTER     = 6
+local REMOTE_RECHECK  = 5
+
+local function randDelay(base, jitter)
+    return base + (math.random() * 2 - 1) * jitter
+end
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3563,7 +3571,7 @@ local SNIPE = {
 }
 
 -- ============================================================
--- REMOTES (dicek ulang tiap dipakai, kalau game ganti remote otomatis cari lagi)
+-- REMOTES
 -- ============================================================
 local function getRemotes()
     local cur = SNIPE.remotes
@@ -3575,15 +3583,17 @@ local function getRemotes()
     local rem = SR_Services:FindFirstChild("Remotes")
     if not rem then return nil end
     local hspawn = rem:FindFirstChild("HerdSpawn")
-    local hs = rem:FindFirstChild("HerdShoot")
-    local hw = rem:FindFirstChild("HerdWatch")
-    local fx = rem:FindFirstChild("ShotFx")
+    local hs     = rem:FindFirstChild("HerdShoot")
+    local hw     = rem:FindFirstChild("HerdWatch")
+    local fx     = rem:FindFirstChild("ShotFx")
     if not (hs and hw and hspawn) then return nil end
     SNIPE.remotes = { shoot = hs, watch = hw, spawn = hspawn, fx = fx }
     return SNIPE.remotes
 end
 
+-- ============================================================
 -- DATA ZONA & RARITY
+-- ============================================================
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
     [2] = { name = "Forest", rarities = { Common={"Mushroom Man","Fox"}, Uncommon={"Owl","Deer","Boar"}, Rare={"Bear","Moose"}, Epic={"Forest Stag"} }},
@@ -3607,7 +3617,6 @@ local ZONE_DATA = {
 
 local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
 
--- Urutan prioritas: rarity makin tinggi ditembak duluan
 local RARITY_RANK = {}
 for i, r in ipairs(RARITY_LIST) do RARITY_RANK[r] = i end
 
@@ -3624,7 +3633,7 @@ for zoneId, zone in pairs(ZONE_DATA) do
     for rar, list in pairs(zone.rarities) do
         for _, name in ipairs(list) do
             ANIMAL_RARITY_MAP[cleanName(name)] = rar
-            ANIMAL_ZONE_MAP[cleanName(name)] = zoneId
+            ANIMAL_ZONE_MAP[cleanName(name)]   = zoneId
         end
     end
 end
@@ -3637,10 +3646,9 @@ local function getAnimalInfo(name)
     local cached = infoCache[cName]
     if cached then return cached[1], cached[2] end
 
-    local rar = ANIMAL_RARITY_MAP[cName]
+    local rar  = ANIMAL_RARITY_MAP[cName]
     local zone = ANIMAL_ZONE_MAP[cName]
     if not rar then
-        -- cocokkan sebagian, ambil kunci terpanjang biar tidak salah match
         local bestKey
         for k in pairs(ANIMAL_RARITY_MAP) do
             if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then
@@ -3671,56 +3679,94 @@ local function hasSelectedZones()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (LANGSUNG TEMBAK, TANPA JEDA PER TEMBAKAN)
+-- LOGIKA PENEMBAKAN
 -- ============================================================
-local pending = {}     -- hanya terisi kalau jatah MAX_PER_SEC habis
-local inQueue = {}     -- id -> true selama menunggu di pending
-local lastShot = {}    -- id -> waktu tembakan terakhir
-local tokens = MAX_PER_SEC
-local lastRefill = os.clock()
-local drainConn = nil
+local firingQueue = {}
+local inQueue     = {}
+local lastShot    = {}
+local isFiring    = false
 
--- Jatah tembakan: terisi ulang MAX_PER_SEC per detik, jadi tembakan tidak pernah ditahan
--- selama jatah masih ada. MAX_PER_SEC = 0 berarti tanpa batas.
-local function takeToken()
-    if MAX_PER_SEC <= 0 then return true end
-    local now = os.clock()
-    tokens = math.min(MAX_PER_SEC, tokens + (now - lastRefill) * MAX_PER_SEC)
-    lastRefill = now
-    if tokens >= 1 then
-        tokens -= 1
-        return true
-    end
-    return false
-end
+local function processFiringQueue()
+    if isFiring then return end
+    isFiring = true
+    local myGen = SNIPE.gen
 
-local function shootNow(id, name)
-    local R = getRemotes()
-    if not R then return end
+    task.spawn(function()
+        local ok, err = pcall(function()
+            local burstCount = 0
 
-    local char = LocalPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    local myPos = hrp and hrp.Position or Vector3.new(0, 0, 0)
+            while SNIPE.active and SNIPE.gen == myGen and #firingQueue > 0 do
+                local target = table.remove(firingQueue, 1)
+                inQueue[target.id] = nil
+                local age = os.clock() - target.t
 
-    if R.fx then pcall(function() R.fx:FireServer(myPos) end) end
-    pcall(function() R.shoot:FireServer(id, true) end)
-    lastShot[id] = os.clock()
+                if age > STALE_AFTER then
+                    -- target basi, skip
+                else
+                    local R = getRemotes()
+                    if not R then
+                        task.wait(0.5)
+                    else
+                        local char = LocalPlayer.Character
+                        local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+                        local hum  = char and char:FindFirstChildOfClass("Humanoid")
 
-    if DEBUG then print("[SNIPE] 🔫", name, "| ID:", id) end
+                        if hrp and (not hum or hum.Health > 0) then
+                            if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
+
+                            local fired = pcall(function()
+                                R.shoot:FireServer(target.id, true)
+                            end)
+
+                            if fired then
+                                lastShot[target.id] = os.clock()
+                                burstCount += 1
+                                if DEBUG then
+                                    print(string.format(
+                                        "[SNIPE] 🔫 %s | umur %.1fs | burst %d/%d | antrian %d",
+                                        target.name, age, burstCount, BURST_LIMIT, #firingQueue))
+                                end
+                            else
+                                warn("[SNIPE] FireServer gagal:", target.name)
+                            end
+
+                            task.wait(randDelay(SHOT_DELAY, SHOT_JITTER))
+
+                            if burstCount >= BURST_LIMIT then
+                                local rest = BURST_REST_MIN
+                                    + math.random() * (BURST_REST_MAX - BURST_REST_MIN)
+                                if DEBUG then
+                                    print(string.format("[SNIPE] 💤 Rest %.1fs", rest))
+                                end
+                                task.wait(rest)
+                                burstCount = 0
+                            end
+                        else
+                            if DEBUG then print("[SNIPE] ⚠ Karakter mati, skip", target.name) end
+                            task.wait(0.3)
+                        end
+                    end
+                end
+            end
+        end)
+
+        if not ok then warn("[SNIPE] Error penembak:", err) end
+        if SNIPE.gen == myGen then isFiring = false end
+
+        if SNIPE.active and SNIPE.gen == myGen and #firingQueue > 0 then
+            processFiringQueue()
+        end
+    end)
 end
 
 local function queueAnimal(id, name)
-    -- Anti-duplikat: ID yang sama tidak ditembak lagi sebelum RETRY_AFTER
     if inQueue[id] then return end
     local last = lastShot[id]
     if last and os.clock() - last < RETRY_AFTER then return end
 
     local rar, zoneId = getAnimalInfo(name)
-
-    -- Filter Rarity
     if anyRarity() and not SNIPE.rarities[rar] then return end
 
-    -- Filter Zona
     if hasSelectedZones() then
         local zoneName = zoneId and ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
         if not (zoneId and (selectedZones["Zona " .. tostring(zoneId)] or (zoneName and selectedZones[zoneName]))) then
@@ -3728,39 +3774,13 @@ local function queueAnimal(id, name)
         end
     end
 
-    -- Tembak detik itu juga kalau masih ada jatah. Antre hanya saat banjir spawn.
-    if #pending == 0 and takeToken() then
-        shootNow(id, name)
-    else
-        inQueue[id] = true
-        table.insert(pending, { id = id, name = name, rank = RARITY_RANK[rar] or 0, t = os.clock() })
-    end
-end
-
--- Dipanggil tiap frame: kosongkan antrean begitu jatah tembakan tersedia (rarity tertinggi dulu)
-local function drainPending()
-    if #pending == 0 then return end
-
-    local now = os.clock()
-    for i = #pending, 1, -1 do
-        if now - pending[i].t > STALE_AFTER then
-            inQueue[pending[i].id] = nil
-            table.remove(pending, i)
-        end
-    end
-
-    if #pending > 1 then
-        table.sort(pending, function(a, b)
-            if a.rank ~= b.rank then return a.rank > b.rank end
-            return a.t < b.t
-        end)
-    end
-
-    while #pending > 0 and takeToken() do
-        local target = table.remove(pending, 1)
-        inQueue[target.id] = nil
-        shootNow(target.id, target.name)
-    end
+    inQueue[id] = true
+    table.insert(firingQueue, { id = id, name = name, rank = RARITY_RANK[rar] or 0, t = os.clock() })
+    table.sort(firingQueue, function(a, b)
+        if a.rank ~= b.rank then return a.rank > b.rank end
+        return a.t < b.t
+    end)
+    processFiringQueue()
 end
 
 -- ============================================================
@@ -3768,7 +3788,7 @@ end
 -- ============================================================
 local function extractAnimals(v, depth)
     if type(v) ~= "table" or depth > 3 then return end
-    local id = v.Id or v.id or v.ID
+    local id   = v.Id or v.id or v.ID
     local name = v.Name or v.name or v.AnimalName or v.animalName
     if id ~= nil and type(name) == "string" then
         queueAnimal(id, name)
@@ -3789,16 +3809,14 @@ local function connectSpawn()
         if not SNIPE.active then return end
         local args = table.pack(...)
         local ok, err = pcall(function()
-            for i = 1, args.n do
-                extractAnimals(args[i], 0)
-            end
+            for i = 1, args.n do extractAnimals(args[i], 0) end
         end)
         if not ok then warn("[SNIPE] Error baca spawn:", err) end
     end)
 end
 
 -- ============================================================
--- FUNGSI START & STOP
+-- START / STOP
 -- ============================================================
 local function buildZoneArray()
     local zonesArr = {}
@@ -3813,15 +3831,13 @@ local function buildZoneArray()
     return zonesArr
 end
 
-local warnedDrain = false
-
 local function stopSnipe()
     SNIPE.active = false
     SNIPE.gen += 1
-    pending = {}
+    isFiring = false
+    firingQueue = {}
     inQueue = {}
     lastShot = {}
-    if drainConn then drainConn:Disconnect(); drainConn = nil end
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
     SNIPE.connectedSpawn = nil
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
@@ -3831,40 +3847,40 @@ local function startSnipe()
     local R = getRemotes()
     if not R then return false, "Remote tidak ada!" end
 
-    stopSnipe() -- bersihkan sisa sesi lama
+    stopSnipe()
     SNIPE.active = true
     local myGen = SNIPE.gen
-    tokens = MAX_PER_SEC
-    lastRefill = os.clock()
     connectSpawn()
 
-    drainConn = RunService.Heartbeat:Connect(function()
-        local ok, err = pcall(drainPending)
-        if not ok and not warnedDrain then
-            warnedDrain = true
-            warn("[SNIPE] Error antrean:", err)
-        end
-    end)
-
     SNIPE.watchLoop = task.spawn(function()
+        local lastRemoteCheck = os.clock()
+
         while SNIPE.active and SNIPE.gen == myGen do
             local ok, err = pcall(function()
                 local RM = getRemotes()
-                if RM then
-                    -- kalau game ganti remote, sambungkan ulang listener
-                    if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
-                    RM.watch:FireServer(buildZoneArray())
+                if not RM then
+                    if os.clock() - lastRemoteCheck > REMOTE_RECHECK then
+                        lastRemoteCheck = os.clock()
+                        if DEBUG then warn("[SNIPE] 🔄 Remote hilang, reconnect...") end
+                    end
+                    return
                 end
+
+                if SNIPE.connectedSpawn ~= RM.spawn then
+                    connectSpawn()
+                end
+
+                RM.watch:FireServer(buildZoneArray())
             end)
+
             if not ok then warn("[SNIPE] Error watch:", err) end
 
-            -- bersihkan catatan tembakan lama biar tidak menumpuk
             local now = os.clock()
             for id, t in pairs(lastShot) do
                 if now - t > 60 then lastShot[id] = nil end
             end
 
-            task.wait(WATCH_INTERVAL)
+            task.wait(randDelay(WATCH_INTERVAL, WATCH_JITTER))
         end
     end)
 
@@ -3872,7 +3888,7 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI (ASLI, TIDAK DIUBAH)
+-- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -3881,7 +3897,7 @@ local function loadSniperPanel()
     local zPopupVisible = false
     local rPopupVisible = false
     local zPopupFrame, rPopupFrame = nil, nil
-    
+
     local function closePopups()
         if zPopupFrame then zPopupFrame.Visible = false; zPopupFrame.Size = UDim2.new(0, 125, 0, 0) end
         if rPopupFrame then rPopupFrame.Visible = false; rPopupFrame.Size = UDim2.new(0, 125, 0, 0) end
@@ -3896,16 +3912,16 @@ local function loadSniperPanel()
                 conn:Disconnect()
                 return
             end
-            local absPos = btn.AbsolutePosition
+            local absPos  = btn.AbsolutePosition
             local absSize = btn.AbsoluteSize
             local layerPos = PopupLayer.AbsolutePosition
             popupFrame.Position = UDim2.new(0, absPos.X - layerPos.X - 3, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
         end)
     end
 
-    -- 1. FARM (SELECT ZONE)
+    -- ============ 1. FARM ============
     createUiOnlySectionLabel("FARM", order); order += 1
-    
+
     local dropdownRow = Instance.new("Frame")
     dropdownRow.Size = UDim2.new(1, -10, 0, 42)
     dropdownRow.BackgroundColor3 = Colors.Slot
@@ -3963,7 +3979,6 @@ local function loadSniperPanel()
     popup.ClipsDescendants = true
     popup.Parent = PopupLayer
     zPopupFrame = popup
-
     Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 5)
     local popupStroke = Instance.new("UIStroke", popup)
     popupStroke.Color = Colors.Stroke
@@ -3985,7 +4000,6 @@ local function loadSniperPanel()
     local popupList = Instance.new("UIListLayout", popupScroll)
     popupList.SortOrder = Enum.SortOrder.LayoutOrder
     popupList.Padding = UDim.new(0, 3)
-    
     local popupPad = Instance.new("UIPadding", popupScroll)
     popupPad.PaddingTop = UDim.new(0, 5)
     popupPad.PaddingBottom = UDim.new(0, 5)
@@ -3993,8 +4007,8 @@ local function loadSniperPanel()
     popupPad.PaddingRight = UDim.new(0, 5)
 
     local zoneList = {"None"}
-    for i = 1, 18 do 
-        table.insert(zoneList, ZONE_DATA[i] and ZONE_DATA[i].name or ("Zona " .. i)) 
+    for i = 1, 18 do
+        table.insert(zoneList, ZONE_DATA[i] and ZONE_DATA[i].name or ("Zona " .. i))
     end
 
     local function updateZoneDisplay()
@@ -4048,7 +4062,7 @@ local function loadSniperPanel()
     end)
     updateZoneDisplay()
 
-    -- 2. RARITY (SELECT RARTY)
+    -- ============ 2. RARITY ============
     createUiOnlySectionLabel("RARITY", order); order += 1
 
     local rarRow = Instance.new("Frame")
@@ -4109,7 +4123,6 @@ local function loadSniperPanel()
     rPopup.ClipsDescendants = true
     rPopup.Parent = PopupLayer
     rPopupFrame = rPopup
-
     Instance.new("UICorner", rPopup).CornerRadius = UDim.new(0, 5)
     local rpStroke = Instance.new("UIStroke", rPopup)
     rpStroke.Color = Colors.Stroke
@@ -4131,7 +4144,6 @@ local function loadSniperPanel()
     local rList = Instance.new("UIListLayout", rScroll)
     rList.SortOrder = Enum.SortOrder.LayoutOrder
     rList.Padding = UDim.new(0, 3)
-    
     local rPad = Instance.new("UIPadding", rScroll)
     rPad.PaddingTop = UDim.new(0, 5)
     rPad.PaddingBottom = UDim.new(0, 5)
@@ -4144,15 +4156,11 @@ local function loadSniperPanel()
         for i = 1, 18 do
             if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then
                 hasZone = true
-                for rar, _ in pairs(ZONE_DATA[i].rarities) do
-                    available[rar] = true
-                end
+                for rar, _ in pairs(ZONE_DATA[i].rarities) do available[rar] = true end
             end
         end
         if not hasZone then
-            for _, rar in ipairs(RARITY_LIST) do
-                available[rar] = true
-            end
+            for _, rar in ipairs(RARITY_LIST) do available[rar] = true end
         end
         return available
     end
@@ -4165,20 +4173,14 @@ local function loadSniperPanel()
 
     local function refreshRarityPopup()
         for _, child in ipairs(rScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
-        
         local available = getAvailableRarities()
-        
         for rar, sel in pairs(SNIPE.rarities) do
-            if sel and not available[rar] then
-                SNIPE.rarities[rar] = nil
-            end
+            if sel and not available[rar] then SNIPE.rarities[rar] = nil end
         end
         updateRarityDisplay()
-        
         for index, rar in ipairs(RARITY_LIST) do
             if available[rar] then
                 local isSelected = SNIPE.rarities[rar] == true
-                
                 local item = Instance.new("TextButton")
                 item.Size = UDim2.new(1, -6, 0, 27)
                 item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
@@ -4220,7 +4222,7 @@ local function loadSniperPanel()
     end)
     updateRarityDisplay()
 
-    -- 3. AUTOMATIC SNIPE
+    -- ============ 3. AUTOMATIC SNIPE ============
     createUiOnlySectionLabel("Automatic Snipe", order); order += 1
 
     local card = Instance.new("Frame")
@@ -4255,7 +4257,7 @@ local function loadSniperPanel()
     descLabel.Size = UDim2.new(1, -62, 0, 18)
     descLabel.Position = UDim2.new(0, 10, 0, 22)
     descLabel.BackgroundTransparency = 1
-    descLabel.Text = "Otomatis Snipe (Infinity)"
+    descLabel.Text = "Otomatis Snipe (Smooth)"
     descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham
     descLabel.TextSize = 9
@@ -4290,14 +4292,13 @@ local function loadSniperPanel()
 
     toggle.MouseButton1Click:Connect(function()
         local isOn = not SNIPE.active
-        
         if isOn then
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err
                 descLabel.TextColor3 = Colors.Red
                 task.wait(2)
-                descLabel.Text = "Otomatis Snipe (Infinity)"
+                descLabel.Text = "Otomatis Snipe (Smooth)"
                 descLabel.TextColor3 = Colors.SubText
                 return
             end
@@ -4311,9 +4312,11 @@ local function loadSniperPanel()
     end)
 end
 
--- Daftarkan tombol Sniper
+-- ============================================================
+-- DAFTAR SIDEBAR
+-- ============================================================
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v20 Instant Shot Mode Active!")
+print("[SNIPE] ✅ v20 Smooth Mode Active!")
 
 end -- InstallSnipe
 InstallSnipe()
