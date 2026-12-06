@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v48 (SILENT MODE - NO CONSOLE SPAM)
+-- AUTO SNIPE v49 (ANTI-FREEZE & INSTANT SHOT)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3550,11 +3550,11 @@ local UserInputService = game:GetService("UserInputService")
 selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN AWAL =====
-local DEBUG           = false  -- MATIKAN LOG BIAR RINGAN
-local EGG_DELAY       = 2.0    -- Mulai dari aman (2 detik)
-local AUTO_SPEED      = true   -- Biar slider gerak sendiri
-local STALE_AFTER     = 30.0   
-local WATCH_INTERVAL  = 0.2    
+local DEBUG           = false  -- Tetap silent biar ringan
+local EGG_DELAY       = 0.5    -- Mulai ngebut (0.5 detik)
+local AUTO_SPEED      = true   -- Auto slider gerak
+local STALE_AFTER     = 3.0    -- Target hangus jika umur > 3 detik (biar gak nembak hantu)
+local WATCH_INTERVAL  = 0.3    -- Interval scan
 local RETRY_AFTER     = 5      
 
 local SNIPE = {
@@ -3563,8 +3563,7 @@ local SNIPE = {
 }
 
 local firingQueue, inQueue, lastShot = {}, {}, {}
-local isFiring = false 
-local lastLimitTime = 0
+local lastShotTime = 0 -- Waktu tembakan terakhir
 
 -- ============================================================
 -- REMOTES
@@ -3666,68 +3665,43 @@ local function isRaritySelected(rar)
 end
 
 -- ============================================================
--- DETEKSI LIMIT
+-- ENGINE PENEMBAKAN (HEARTBEAT LOOP - GAK BAKAL FREEZE)
 -- ============================================================
-local function checkRateLimit()
-    local pg = LocalPlayer:FindFirstChild("PlayerGui")
-    if not pg then return false end
-    for _, v in ipairs(pg:GetDescendants()) do
-        if (v:IsA("TextLabel") or v:IsA("TextButton")) and v.Visible and v.Text ~= "" then
-            local txt = string.lower(v.Text)
-            if string.find(txt, "wait a moment") or string.find(txt, "tunggu") then
-                return true
-            end
-        end
-    end
-    return false
-end
+task.spawn(function()
+    while true do
+        task.wait(0.05) -- Cek antrean tiap 0.05 detik
+        
+        if SNIPE.active and #firingQueue > 0 then
+            -- Cek apakah udah waktunya nembak (jeda)
+            if os.clock() - lastShotTime >= EGG_DELAY then
+                local target = firingQueue[1]
+                local age = os.clock() - target.t
 
--- ============================================================
--- LOGIKA PENEMBAKAN
--- ============================================================
-local function executeShot(target)
-    local R = getRemotes()
-    local char = LocalPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    
-    if R and hrp then
-        pcall(function() if R.fx then R.fx:FireServer(hrp.Position) end end)
-        pcall(function() R.shoot:FireServer(target.id, true) end)
-        lastShot[target.id] = os.clock()
-        return true
-    end
-    return false
-end
-
-local function processQueue()
-    if isFiring then return end
-    isFiring = true
-
-    task.spawn(function()
-        while SNIPE.active and #firingQueue > 0 do
-            local target = firingQueue[1]
-            local age = os.clock() - target.t
-
-            if age > STALE_AFTER then
-                table.remove(firingQueue, 1)
-                inQueue[target.id] = nil
-            else
-                if checkRateLimit() then
-                    lastLimitTime = os.clock()
-                end
-
-                if executeShot(target) then
+                -- Kalau target udah basi (> 3 detik), buang!
+                if age > STALE_AFTER then
                     table.remove(firingQueue, 1)
                     inQueue[target.id] = nil
-                    task.wait(EGG_DELAY) 
                 else
-                    task.wait(0.1)
+                    -- EKSEKUSI TEMBAK
+                    local R = getRemotes()
+                    local char = LocalPlayer.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    
+                    if R and hrp then
+                        table.remove(firingQueue, 1)
+                        inQueue[target.id] = nil
+                        lastShotTime = os.clock() -- Catat waktu tembak
+                        
+                        pcall(function() if R.fx then R.fx:FireServer(hrp.Position) end end)
+                        pcall(function() R.shoot:FireServer(target.id, true) end)
+                        
+                        lastShot[target.id] = os.clock()
+                    end
                 end
             end
         end
-        isFiring = false
-    end)
-end
+    end
+end)
 
 local function queueAnimal(id, name, directRarity, directZone)
     if inQueue[id] then return end
@@ -3748,7 +3722,6 @@ local function queueAnimal(id, name, directRarity, directZone)
         if type(zoneId) == "number" and ZONE_DATA[zoneId] then zoneName = ZONE_DATA[zoneId].name
         elseif type(zoneId) == "string" then zoneName = zoneId end
         if zoneName and selectedZones[zoneName] then isZoneSelected = true end
-        
         if not isZoneSelected then return end
     end
 
@@ -3759,8 +3732,6 @@ local function queueAnimal(id, name, directRarity, directZone)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
     end)
-    
-    processQueue()
 end
 
 local function extractAnimals(v, depth)
@@ -3804,7 +3775,6 @@ local function stopSnipe()
     SNIPE.active = false
     firingQueue = {}
     inQueue = {}
-    isFiring = false
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
     SNIPE.connectedSpawn = nil
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
@@ -4172,17 +4142,12 @@ local function loadSniperPanel()
             speedText.Text = string.format("Manual: %.1fs", newDelay)
             speedText.TextColor3 = Colors.Text
         elseif AUTO_SPEED and SNIPE.active then
-            -- Logika Auto Geser
-            if os.clock() - lastLimitTime > 3.0 then
-                EGG_DELAY = math.max(0.1, EGG_DELAY - 0.02) -- Ngebut pelan-pelan
+            -- Logika Auto Geser (Mulai dari cepat)
+            if os.clock() - lastShotTime > 2.0 then
+                EGG_DELAY = math.max(0.1, EGG_DELAY - 0.01) -- Ngebut pelan-pelan
                 speedText.Text = string.format("Auto: %.1fs", EGG_DELAY)
                 speedText.TextColor3 = Colors.Green
-            else
-                EGG_DELAY = math.min(3.0, EGG_DELAY + 0.1) -- Melambat kalau kena limit
-                speedText.Text = string.format("Auto: %.1fs", EGG_DELAY)
-                speedText.TextColor3 = Colors.Orange
             end
-
             local pct = (EGG_DELAY - 0.1) / (3.0 - 0.1)
             knob.Position = UDim2.new(pct, 0, 0.5, 0)
             barFill.Size = UDim2.new(pct, 0, 1, 0)
@@ -4192,7 +4157,6 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
--- print("[SNIPE] ✅ v48 - Silent Mode Active!") -- Dimatikan biar 100% silent
 
 end -- InstallSnipe
 InstallSnipe()
