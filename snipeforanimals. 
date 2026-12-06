@@ -7077,7 +7077,8 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v38 (HARDSPAWN 2-3s DELAY + SCAN BERULANG + SHOTFX CEPAT + FAST/INSTANT)
+-- AUTO SNIPE v39 (INSTANT FAST SNIPE)
+-- FIX: FX+Shoot bareng, EGG_DELAY 0.15s, scan 0.5s, retry 3s
 -- ============================================================
 local function InstallSnipe()
 
@@ -7088,15 +7089,15 @@ local UserInputService = game:GetService("UserInputService")
 
 selectedZones = selectedZones or {}
 
--- ===== PENGATURAN =====
+-- ===== PENGATURAN (FIX v39 FAST) =====
 local DEBUG              = true
-local FX_DELAY           = 0.02    -- Gap mini FX → Shoot (ShotFx tetap, dipercepat)
-local EGG_DELAY          = 2.5     -- Jeda antar shot (anti wait-a-moment)
+local FX_DELAY           = 0        -- FIX v39: shotfx + shoot bareng (no gap)
+local EGG_DELAY          = 0.15     -- FIX v39: jeda antar shot 150ms (bukan 2.5s)
 local STALE_AFTER        = 20.0
-local WATCH_INTERVAL     = 1.0     -- Scan berulang (repeat live)
-local ZONE_PROCESS_WAIT  = 2.5     -- WAJIB: tunggu 2-3s setelah select zona
-local RETRY_AFTER        = 8
-local SCAN_BURST_DELAYS  = {0, 0.3, 0.7}  -- Burst 3x saat start
+local WATCH_INTERVAL     = 0.5      -- FIX v39: scan repeat 0.5s (bukan 1s)
+local ZONE_PROCESS_WAIT  = 2.5      -- tetap 2.5s untuk respon server saat ganti zona
+local RETRY_AFTER        = 3        -- FIX v39: retry 3s (bukan 8s)
+local SCAN_BURST_DELAYS  = {0, 0.15, 0.35}  -- FIX v39: burst lebih rapat
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -7236,7 +7237,7 @@ local function isZoneSelected(zoneId)
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (ShotFx CEPAT → gap mini → SHOOT)
+-- LOGIKA PENEMBAKAN (FIX v39: INSTANT — fx + shoot BARENG)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 
@@ -7253,23 +7254,20 @@ task.spawn(function()
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
                 if R and hrp then
-                    -- 1) SHOTFX dulu (tetap ada, gap mini dipercepat)
+                    -- FIX v39: FIRE FX + SHOOT BARENG (no gap)
                     if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
-                    task.wait(FX_DELAY)
-
-                    -- 2) SHOOT
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     lastShot[target.id] = os.clock()
 
                     if DEBUG then
-                        print(string.format("[SNIPE] 🔫 Tembak %s (Rarity: %s | Age: %.1fs)",
+                        print(string.format("[SNIPE] 🔫 INSTANT %s (Rarity: %s | Age: %.2fs)",
                             tostring(target.name), tostring(target.rarity), age))
                     end
 
-                    -- 3) Jeda antar shot
-                    task.wait(EGG_DELAY)
+                    -- FIX v39: jeda mini hanya kalau masih ada antrean
+                    if #firingQueue > 0 then task.wait(EGG_DELAY) end
                 else
-                    task.wait(0.2)
+                    task.wait(0.1)
                 end
             else
                 if DEBUG then
@@ -7278,7 +7276,7 @@ task.spawn(function()
                 end
             end
         else
-            task.wait(0.05)  -- responsif
+            task.wait(0.02)  -- FIX v39: loop lebih responsif
         end
     end
 end)
@@ -7300,6 +7298,28 @@ local function queueAnimal(id, name, directRarity, directZone)
         return
     end
 
+    -- FIX v39: INSTANT FIRE kalau antrean kosong → tembak saat itu juga
+    if #firingQueue == 0 then
+        local R = getRemotes()
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if R and hrp then
+            inQueue[id] = true
+            task.spawn(function()
+                if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
+                pcall(function() R.shoot:FireServer(id, true) end)
+                lastShot[id] = os.clock()
+                inQueue[id] = nil
+                if DEBUG then
+                    print(string.format("[SNIPE] ⚡ INSTANT-FIRE %s (Rarity: %s)", tostring(name), tostring(rar)))
+                end
+                task.wait(EGG_DELAY)
+            end)
+            return
+        end
+    end
+
+    -- Fallback ke queue normal
     inQueue[id] = true
     table.insert(firingQueue, {
         id = id, name = name, rarity = rar, zoneId = zoneId,
@@ -7345,17 +7365,16 @@ local function connectSpawn()
 end
 
 -- ============================================================
--- FORCE SCAN (fast, instant, dengan zone processing check)
+-- FORCE SCAN (FIX v39: throttle default 0, instan)
 -- ============================================================
 local lastScan = 0
 local function forceScan(minThrottle)
     if not SNIPE.active then return end
-    -- Skip kalau zona sedang processing (2-3s)
     if os.clock() < SNIPE.zoneProcessingUntil then
         if DEBUG then print("[SCAN] ⏳ Zona masih processing, skip") end
         return
     end
-    minThrottle = minThrottle or 0.1
+    minThrottle = minThrottle or 0  -- FIX v39: no throttle default
     if os.clock() - lastScan < minThrottle then return end
     lastScan = os.clock()
 
@@ -7400,7 +7419,7 @@ local function startSnipe()
     SNIPE.zoneProcessingUntil = 0
     connectSpawn()
 
-    -- BURST INSTAN 3x biar cepat detect
+    -- FIX v39: BURST lebih rapat (4x instan)
     task.spawn(function()
         for _, delay in ipairs(SCAN_BURST_DELAYS) do
             if not SNIPE.active then return end
@@ -7413,7 +7432,7 @@ local function startSnipe()
         end
     end)
 
-    -- SCAN BERULANG (repeat live) — skip saat zona processing
+    -- FIX v39: SCAN BERULANG 0.5s (lebih cepat)
     SNIPE.watchLoop = task.spawn(function()
         while SNIPE.active do
             if os.clock() >= SNIPE.zoneProcessingUntil then
@@ -7540,9 +7559,9 @@ local function loadSniperPanel()
 
                 task.spawn(function()
                     task.wait(ZONE_PROCESS_WAIT)
-                    SNIPE.zoneProcessingUntil = 0  -- clear flag
-                    lastScan = 0                    -- bypass throttle
-                    forceScan(0)                    -- scan instan
+                    SNIPE.zoneProcessingUntil = 0
+                    lastScan = 0
+                    forceScan(0)
                     if DEBUG then print("[ZONE] 🔍 Scan ulang setelah proses (fast)") end
                 end)
             end)
@@ -7642,7 +7661,6 @@ local function loadSniperPanel()
                         btn.BackgroundTransparency = sel and 0 or 1
                         btn.TextColor3 = sel and Color3.fromRGB(28, 28, 34) or Colors.Text
                     end
-                    -- INSTANT scan (rarity tidak perlu tunggu 2-3s)
                     lastScan = 0
                     forceScan(0)
                     if DEBUG then print(string.format("[RARITY] ⚡ %s di-toggle → scan instan", rar)) end
@@ -7689,7 +7707,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Live Scan (repeat)"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Live Scan (repeat 0.5s)"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -7710,9 +7728,9 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Live Scan (repeat)"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Live Scan (repeat 0.5s)"; descLabel.TextColor3 = Colors.SubText; return
             end
-            if DEBUG then print("[TOGGLE] ▶️ Auto Snipe ON — burst 3x + repeat 1s") end
+            if DEBUG then print("[TOGGLE] ▶️ Auto Snipe ON — burst 3x + repeat 0.5s") end
         else
             stopSnipe()
             if DEBUG then print("[TOGGLE] ⏹️ Auto Snipe OFF") end
@@ -7722,7 +7740,7 @@ local function loadSniperPanel()
         toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     end)
 
-    -- ===== SLIDER KECEPATAN =====
+    -- ===== SLIDER KECEPATAN (FIX v39: range 0.05–1.0s) =====
     local sliderRow = Instance.new("Frame")
     sliderRow.Size = UDim2.new(1, -10, 0, 46); sliderRow.BackgroundColor3 = Colors.Slot
     sliderRow.BorderSizePixel = 0; sliderRow.LayoutOrder = order; order += 1; sliderRow.Parent = Scroll
@@ -7739,7 +7757,7 @@ local function loadSniperPanel()
 
     local speedText = Instance.new("TextLabel")
     speedText.Size = UDim2.new(0, 100, 0, 16); speedText.Position = UDim2.new(1, -110, 0, 6)
-    speedText.BackgroundTransparency = 1; speedText.Text = string.format("Jeda: %.1fs", EGG_DELAY); speedText.TextColor3 = Colors.SubText
+    speedText.BackgroundTransparency = 1; speedText.Text = string.format("Jeda: %.2fs", EGG_DELAY); speedText.TextColor3 = Colors.SubText
     speedText.Font = Enum.Font.Gotham; speedText.TextSize = 10; speedText.TextXAlignment = Enum.TextXAlignment.Right
     speedText.Parent = sliderRow
 
@@ -7749,7 +7767,8 @@ local function loadSniperPanel()
     barBg.Parent = sliderRow
     Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
 
-    local SLIDER_MIN, SLIDER_MAX = 2.0, 5.0
+    -- FIX v39: range 0.05 – 1.0 detik (fast)
+    local SLIDER_MIN, SLIDER_MAX = 0.05, 1.0
     local barFill = Instance.new("Frame")
     local initPct = (EGG_DELAY - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN)
     initPct = math.clamp(initPct, 0, 1)
@@ -7782,17 +7801,17 @@ local function loadSniperPanel()
             barFill.Size = UDim2.new(pct, 0, 1, 0)
 
             local newDelay = SLIDER_MIN + (SLIDER_MAX - SLIDER_MIN) * pct
-            newDelay = math.floor(newDelay * 10 + 0.5) / 10
+            newDelay = math.floor(newDelay * 100 + 0.5) / 100
 
             EGG_DELAY = newDelay
-            speedText.Text = string.format("Jeda: %.1fs", newDelay)
+            speedText.Text = string.format("Jeda: %.2fs", newDelay)
         end
     end)
 
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v38 — HardSpawn 2.5s delay | Scan repeat 1s | ShotFx fast | Fast+Instant UI")
+print("[SNIPE] ✅ v39 — INSTANT FAST | FX+Shoot bareng | EGG_DELAY 0.15s | Scan 0.5s | Retry 3s | Instant-fire")
 
 end -- InstallSnipe
 InstallSnipe()
