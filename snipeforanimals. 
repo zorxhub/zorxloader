@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v32 (FINAL FIX - DATABASE ASLI + ANTIFREEZE)
+-- AUTO SNIPE v33 (FINAL - ANTI RATE LIMIT + UNKNOWN HUNTER)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3552,10 +3552,10 @@ selectedZones = selectedZones or {}
 -- ===== PENGATURAN AWAL =====
 local DEBUG           = true   
 local SHOT_DELAY      = 0.1    
-local EGG_DELAY       = 1.0    -- Default 1 detik
-local STALE_AFTER     = 5.0    
-local WATCH_INTERVAL  = 0.2    
-local RETRY_AFTER     = 3      
+local EGG_DELAY       = 2.0    -- Awal 2 detik (Aman dari limit)
+local STALE_AFTER     = 8.0    -- Waktu hewan bertahan di antrean (diperlama)
+local WATCH_INTERVAL  = 0.8    -- Minta data spawn tiap 0.8 detik (Aman)
+local RETRY_AFTER     = 5      
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3581,7 +3581,7 @@ local function getRemotes()
 end
 
 -- ============================================================
--- DATA ZONA & RARITY (PERSIS DARI KAMU)
+-- DATA ZONA & RARITY (DATABASE ASLI KAMU)
 -- ============================================================
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
@@ -3604,7 +3604,8 @@ local ZONE_DATA = {
     [18] = { name = "Alien Planet", rarities = { Ancient={"Float Beast"}, Divine={"Alien Hound","Hammer Raptor"}, Ethereal={"Six-Arm Ape","Nebula Ray"}, Cosmic={"Acid Rex","Plasma Dragon"}, Eternal={"Antenna Elk"} }},
 }
 
-local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
+-- DITAMBAHKAN "Unknown" BIAR BISA DICENTANG BUAT HEWAN BARU
+local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event","Unknown"}
 local RARITY_RANK = {}
 for i, r in ipairs(RARITY_LIST) do RARITY_RANK[r] = i end
 
@@ -3652,7 +3653,7 @@ local function isRaritySelected(rar)
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (MURNI & ANTI HANG)
+-- LOGIKA PENEMBAKAN
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 
@@ -3687,13 +3688,18 @@ task.spawn(function()
     end
 end)
 
-local function queueAnimal(id, name, directRarity)
+local function queueAnimal(id, name, directRarity, directZone)
     if inQueue[id] then return end
     local last = lastShot[id]
     if last and os.clock() - last < RETRY_AFTER then return end
 
     local rar, zoneId = getAnimalInfo(name)
+    
+    -- Prioritas 1: Rarity dari game (jika dikirim)
     if directRarity and type(directRarity) == "string" then rar = directRarity end
+    
+    -- Prioritas 2: Zona dari game (jika dikirim)
+    if directZone then zoneId = tonumber(directZone) or directZone end
 
     if not isRaritySelected(rar) then return end
 
@@ -3701,7 +3707,7 @@ local function queueAnimal(id, name, directRarity)
     for _, isSel in pairs(selectedZones) do if isSel then hasZones = true; break end end
     if hasZones then
         local zoneName = zoneId and ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
-        -- PERBAIKAN: Jika zoneId nil, script tetap lolosin jika nama zona gak diketahui (biar gak skip hewan baru)
+        -- Jika zoneId ada, cek filter. Kalau tidak ada, biarkan lolos (biar gak skip hewan baru)
         if zoneId ~= nil then
             if not (selectedZones["Zona " .. tostring(zoneId)] or (zoneName and selectedZones[zoneName])) then 
                 return 
@@ -3719,15 +3725,17 @@ local function queueAnimal(id, name, directRarity)
 end
 
 -- ============================================================
--- LISTENER HERDSPAWN
+-- LISTENER HERDSPAWN (BISA BACA ZONA DARI GAME)
 -- ============================================================
 local function extractAnimals(v, depth)
     if type(v) ~= "table" or depth > 3 then return end
     local id = v.Id or v.id or v.ID
     local name = v.Name or v.name or v.AnimalName or v.animalName
     local rarity = v.Rarity or v.rarity
+    local zone = v.Zone or v.zone or v.ZoneId or v.zoneId -- Baca zona langsung dari server
+    
     if id ~= nil and (type(name) == "string" or type(rarity) == "string") then
-        queueAnimal(id, name or "Unknown", rarity)
+        queueAnimal(id, name or "Unknown", rarity, zone)
         return
     end
     for _, child in pairs(v) do extractAnimals(child, depth + 1) end
@@ -3744,10 +3752,14 @@ local function connectSpawn()
     end)
 end
 
--- SCANNER (ANTI-FREEZE)
+-- SCANNER ANTI SPAM
+local lastScan = 0
 local function forceScan()
     if not SNIPE.active then return end
-    task.spawn(function() -- Pakai task.spawn biar UI gak hang saat klik
+    if os.clock() - lastScan < 1.0 then return end -- Jeda 1 detik biar server gak ngamuk
+    lastScan = os.clock()
+    
+    task.spawn(function()
         local RM = getRemotes()
         if RM then
             if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
@@ -3790,14 +3802,14 @@ local function startSnipe()
                     RM.watch:FireServer(buildZoneArray())
                 end
             end)
-            task.wait(WATCH_INTERVAL)
+            task.wait(WATCH_INTERVAL) -- 0.8 detik (Aman)
         end
     end)
     return true
 end
 
 -- ============================================================
--- PANEL UI (TANPA LOGIKA BERAT)
+-- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -3961,6 +3973,7 @@ local function loadSniperPanel()
             end
         end
         if not hasZone then for _, rar in ipairs(RARITY_LIST) do available[rar] = true end end
+        available["Unknown"] = true -- Selalu tampilkan Unknown
         return available
     end
 
@@ -4037,7 +4050,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Hardspawn Mode"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Anti-Limit Mode"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4058,7 +4071,7 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Hardspawn Mode"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Anti-Limit Mode"; descLabel.TextColor3 = Colors.SubText; return
             end
             forceScan()
         else stopSnipe() end
@@ -4067,7 +4080,7 @@ local function loadSniperPanel()
         toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     end)
 
-    -- === UI SLIDER KECEPATAN ===
+    -- === UI SLIDER KECEPATAN (1.0s - 4.0s) ===
     local sliderRow = Instance.new("Frame")
     sliderRow.Size = UDim2.new(1, -10, 0, 46); sliderRow.BackgroundColor3 = Colors.Slot
     sliderRow.BorderSizePixel = 0; sliderRow.LayoutOrder = order; order += 1; sliderRow.Parent = Scroll
@@ -4095,7 +4108,8 @@ local function loadSniperPanel()
     Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
 
     local barFill = Instance.new("Frame")
-    local initPct = (EGG_DELAY - 0.5) / (3.0 - 0.5)
+    -- Rentang slider 1.0s (Kiri) sampai 4.0s (Kanan)
+    local initPct = (EGG_DELAY - 1.0) / (4.0 - 1.0)
     barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
     barFill.BorderSizePixel = 0; barFill.Parent = barBg
     Instance.new("UICorner", barFill).CornerRadius = UDim.new(0, 4)
@@ -4124,7 +4138,8 @@ local function loadSniperPanel()
             knob.Position = UDim2.new(pct, 0, 0.5, 0)
             barFill.Size = UDim2.new(pct, 0, 1, 0)
             
-            local newDelay = 0.5 + (3.0 - 0.5) * pct
+            -- Rumus baru: 1.0s (Cepat) ke 4.0s (Aman)
+            local newDelay = 1.0 + (4.0 - 1.0) * pct
             newDelay = math.floor(newDelay * 10 + 0.5) / 10
             
             EGG_DELAY = newDelay
@@ -4135,7 +4150,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v32 FINAL - Database Asli & Antifreeze Ready!")
+print("[SNIPE] ✅ v33 ANTI-BERHENTI - Default Jeda 2s (Aman).")
 
 end -- InstallSnipe
 InstallSnipe()
