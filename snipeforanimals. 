@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v29 (MULTI-ZONE RARITY SYNC + SPEED SLIDER)
+-- AUTO SNIPE v30 (ULTRA FAST + PRIORITY MULTI-RARITY)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3549,13 +3549,13 @@ local UserInputService = game:GetService("UserInputService")
 
 selectedZones = selectedZones or {}
 
--- ===== PENGATURAN AWAL =====
+-- ===== PENGATURAN AWAL (FAST MODE) =====
 local DEBUG           = true   
-local SHOT_DELAY      = 0.5    
-local EGG_DELAY       = 2.0    -- Nilai awal slider
-local STALE_AFTER     = 6.0    
-local WATCH_INTERVAL  = 0.3    
-local RETRY_AFTER     = 5      
+local SHOT_DELAY      = 0.1    -- Jeda antar remote super singkat
+local EGG_DELAY       = 1.0    -- Default 1 detik (Cepat)
+local STALE_AFTER     = 4.0    -- Target hangus jika umurnya > 4 detik
+local WATCH_INTERVAL  = 0.2    -- Cek spawn tiap 0.2 detik (Sangat responsif)
+local RETRY_AFTER     = 3      -- Bisa nembak ID yang sama setelah 3 detik
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3652,13 +3652,14 @@ local function isRaritySelected(rar)
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN
+-- LOGIKA PENEMBAKAN & PRIORITAS (HIGHEST FIRST)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 
 task.spawn(function()
     while true do
         if SNIPE.active and #firingQueue > 0 then
+            -- AMBIL TARGET TERATAS (RANK TERTINGGI)
             local target = table.remove(firingQueue, 1)
             inQueue[target.id] = nil
             local age = os.clock() - target.t
@@ -3675,10 +3676,12 @@ task.spawn(function()
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     lastShot[target.id] = os.clock()
                     
-                    if DEBUG then print(string.format("[SNIPE] 🔫 Nembak %s...", target.name)) end
-                    task.wait(EGG_DELAY)
+                    if DEBUG then print(string.format("[SNIPE] 🔫 Nembak %s (Rank: %d)", target.name, target.rank)) end
+
+                    task.wait(SHOT_DELAY) -- Jeda kirim remote
+                    task.wait(EGG_DELAY)  -- Jeda animasi egg
                 else
-                    task.wait(0.5)
+                    task.wait(0.2)
                 end
             end
         else
@@ -3707,6 +3710,7 @@ local function queueAnimal(id, name, directRarity)
     inQueue[id] = true
     table.insert(firingQueue, { id = id, name = name, rank = RARITY_RANK[rar] or 0, t = os.clock() })
     
+    -- LOGIKA BERGILIR: Urutkan dari Rank Tertinggi ke Terendah
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
@@ -3874,18 +3878,12 @@ local function loadSniperPanel()
             Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
             
             item.MouseButton1Click:Connect(function()
-                if zoneName == "None" then 
-                    table.clear(selectedZones) 
-                else 
-                    selectedZones[zoneName] = not selectedZones[zoneName] or nil 
-                end
+                if zoneName == "None" then table.clear(selectedZones) else selectedZones[zoneName] = not selectedZones[zoneName] or nil end
                 updateZoneDisplay(); refreshZonePopup()
-                -- Trigger update UI Rarity secara diam-diam jika sedang terbuka (walau jarang terjadi)
                 if rPopupVisible then refreshRarityPopup() end
             end)
         end
     end
-
     dropBox.MouseButton1Click:Connect(function()
         if not zPopupVisible then closePopups(); zPopupVisible = true; refreshZonePopup(); popup.Visible = true; popup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10); makePopupFollow(dropBox, popup) else closePopups() end
     end)
@@ -3940,22 +3938,15 @@ local function loadSniperPanel()
     rPad.PaddingTop = UDim.new(0, 5); rPad.PaddingBottom = UDim.new(0, 5)
     rPad.PaddingLeft = UDim.new(0, 5); rPad.PaddingRight = UDim.new(0, 5)
 
-    -- FUNGSI INTI: Menggabungkan Rarity dari SEMUA Zona yang dipilih
     local function getAvailableRarities()
         local available, hasZone = {}, false
         for i = 1, 18 do
             if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then
                 hasZone = true
-                -- Jika Farm & Forest dicentang, loop ini akan memasukkan Rarity dari keduanya
-                for rar, _ in pairs(ZONE_DATA[i].rarities) do 
-                    available[rar] = true 
-                end
+                for rar, _ in pairs(ZONE_DATA[i].rarities) do available[rar] = true end
             end
         end
-        -- Jika tidak ada zona yang dipilih, tampilkan semua rarity
-        if not hasZone then 
-            for _, rar in ipairs(RARITY_LIST) do available[rar] = true end 
-        end
+        if not hasZone then for _, rar in ipairs(RARITY_LIST) do available[rar] = true end end
         return available
     end
 
@@ -3966,14 +3957,9 @@ local function loadSniperPanel()
 
     local function refreshRarityPopup()
         local available = getAvailableRarities()
-        
-        -- Bersihkan rarity yang tidak tersedia di gabungan zona terpilih
-        for rar, sel in pairs(SNIPE.rarities) do 
-            if sel and not available[rar] then SNIPE.rarities[rar] = nil end 
-        end
+        for rar, sel in pairs(SNIPE.rarities) do if sel and not available[rar] then SNIPE.rarities[rar] = nil end end
         updateRarityDisplay()
 
-        -- Buat tombol jika belum ada
         if #cachedRarityButtons == 0 then
             for index, rar in ipairs(RARITY_LIST) do
                 local item = Instance.new("TextButton")
@@ -3999,7 +3985,6 @@ local function loadSniperPanel()
             end
         end
 
-        -- Tampilkan/Sembunyikan tombol berdasarkan Zona yang dipilih
         for _, btn in ipairs(cachedRarityButtons) do
             local rar = btn:GetAttribute("RarityName")
             local isVisible = available[rar] == true
@@ -4015,11 +4000,7 @@ local function loadSniperPanel()
     end
 
     rBox.MouseButton1Click:Connect(function()
-        if not rPopupVisible then 
-            closePopups(); rPopupVisible = true; refreshRarityPopup(); rPopup.Visible = true; rPopup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10); makePopupFollow(rBox, rPopup) 
-        else 
-            closePopups() 
-        end
+        if not rPopupVisible then closePopups(); rPopupVisible = true; refreshRarityPopup(); rPopup.Visible = true; rPopup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10); makePopupFollow(rBox, rPopup) else closePopups() end
     end)
     updateRarityDisplay()
 
@@ -4041,7 +4022,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Fast Mode (Egg Safe)"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Fast Mode (Highest First)"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4062,7 +4043,7 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Fast Mode (Egg Safe)"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Fast Mode (Highest First)"; descLabel.TextColor3 = Colors.SubText; return
             end
         else stopSnipe() end
         toggle.Text = isOn and "✓" or ""
@@ -4070,7 +4051,7 @@ local function loadSniperPanel()
         toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     end)
 
-    -- === UI SLIDER KECEPATAN ===
+    -- === UI SLIDER KECEPATAN (0.5s - 3.0s) ===
     local sliderRow = Instance.new("Frame")
     sliderRow.Size = UDim2.new(1, -10, 0, 46); sliderRow.BackgroundColor3 = Colors.Slot
     sliderRow.BorderSizePixel = 0; sliderRow.LayoutOrder = order; order += 1; sliderRow.Parent = Scroll
@@ -4098,7 +4079,7 @@ local function loadSniperPanel()
     Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
 
     local barFill = Instance.new("Frame")
-    local initPct = (EGG_DELAY - 1.0) / (5.0 - 1.0)
+    local initPct = (EGG_DELAY - 0.5) / (3.0 - 0.5) -- PERSENTASE BARU (MIN 0.5, MAX 3.0)
     barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
     barFill.BorderSizePixel = 0; barFill.Parent = barBg
     Instance.new("UICorner", barFill).CornerRadius = UDim.new(0, 4)
@@ -4127,7 +4108,8 @@ local function loadSniperPanel()
             knob.Position = UDim2.new(pct, 0, 0.5, 0)
             barFill.Size = UDim2.new(pct, 0, 1, 0)
             
-            local newDelay = 1.0 + (5.0 - 1.0) * pct
+            -- RUMUS BARU: Geser kiri (0.5s) sampai Kanan (3.0s)
+            local newDelay = 0.5 + (3.0 - 0.5) * pct
             newDelay = math.floor(newDelay * 10 + 0.5) / 10
             
             EGG_DELAY = newDelay
@@ -4138,7 +4120,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v29 Multi-Zone Sync Active! Semua zona yang dipilih akan digabung filternya.")
+print("[SNIPE] ✅ v30 Ultra Fast Active! Highest Rank Priority & 0.5s Min Speed.")
 
 end -- InstallSnipe
 InstallSnipe()
