@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v43 (AUTO-PILOT SPEED + RATE LIMIT DETECTOR)
+-- AUTO SNIPE v44 (FULL FIXED - AUTO PILOT + FORCE SCAN)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3551,7 +3551,7 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN AWAL =====
 local DEBUG           = true   
-local EGG_DELAY       = 1.0    -- Jeda awal (Kalau Auto OFF)
+local EGG_DELAY       = 1.0    -- Jeda awal (Manual)
 local STALE_AFTER     = 30.0   
 local WATCH_INTERVAL  = 0.2    
 local RETRY_AFTER     = 5      
@@ -3666,12 +3666,11 @@ local function isRaritySelected(rar)
 end
 
 -- ============================================================
--- AUTO-PILOT LOGIC (DETEKSI RATE LIMIT)
+-- AUTO-PILOT LOGIC
 -- ============================================================
 local function checkRateLimit()
     local gui = LocalPlayer:FindFirstChild("PlayerGui")
     if not gui then return false end
-    -- Scan semua text di layar, cari "wait a moment" atau "tunggu"
     for _, descendant in ipairs(gui:GetDescendants()) do
         if descendant:IsA("TextLabel") then
             local txt = descendant.Text:lower()
@@ -3684,7 +3683,7 @@ local function checkRateLimit()
 end
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (ADAPTIF)
+-- LOGIKA PENEMBAKAN
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local isFiring = false 
@@ -3717,15 +3716,13 @@ local function processQueue()
                 table.remove(firingQueue, 1)
                 inQueue[target.id] = nil
             else
-                -- CEK APAKAH LAGI KENA LIMIT
                 local isLimited = checkRateLimit()
                 if isLimited then
                     lastLimitTime = os.clock()
-                    auto_delay = math.min(auto_delay + 0.2, 3.0) -- Melambat
+                    auto_delay = math.min(auto_delay + 0.2, 3.0)
                 else
-                    -- Kalau udah 3 detik aman, pelan-pelan ngebut lagi
                     if os.clock() - lastLimitTime > 3.0 then
-                        auto_delay = math.max(auto_delay - 0.05, 0.5) -- Ngebut lagi
+                        auto_delay = math.max(auto_delay - 0.05, 0.5)
                     end
                 end
 
@@ -3733,7 +3730,6 @@ local function processQueue()
                     table.remove(firingQueue, 1)
                     inQueue[target.id] = nil
                     
-                    -- Jeda (Auto atau Manual)
                     local finalDelay = AUTO_SPEED_ACTIVE and auto_delay or EGG_DELAY
                     task.wait(finalDelay)
                 else
@@ -3779,7 +3775,7 @@ local function queueAnimal(id, name, directRarity, directZone)
 end
 
 -- ============================================================
--- LISTENER & SCAN
+-- LISTENER & SCAN (FORCE SCAN KEMBALI!)
 -- ============================================================
 local function extractAnimals(v, depth)
     if type(v) ~= "table" or depth > 5 then return end 
@@ -3803,6 +3799,20 @@ local function connectSpawn()
         if not SNIPE.active then return end
         local args = table.pack(...)
         pcall(function() for i = 1, args.n do extractAnimals(args[i], 0) end end)
+    end)
+end
+
+local lastScan = 0
+local function forceScan()
+    if not SNIPE.active then return end
+    if os.clock() - lastScan < 0.5 then return end 
+    lastScan = os.clock()
+    task.spawn(function()
+        local RM = getRemotes()
+        if RM then
+            if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
+            RM.watch:FireServer(buildZoneArray())
+        end
     end)
 end
 
@@ -3845,7 +3855,7 @@ function buildZoneArray()
 end
 
 -- ============================================================
--- PANEL UI (DENGAN TOMBOL AUTO)
+-- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -4107,14 +4117,17 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
                 descLabel.Text = "Auto-Pilot Mode"; descLabel.TextColor3 = Colors.SubText; return
             end
-            forceScan()
-        else stopSnipe() end
+            -- Pastikan forceScan aman
+            pcall(function() forceScan() end) 
+        else 
+            stopSnipe() 
+        end
         toggle.Text = isOn and "✓" or ""
         toggle.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
         toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     end)
 
-    -- === UI SLIDER KECEPATAN (MANUAL) + TOMBOL AUTO ===
+    -- === UI SLIDER KECEPATAN & AUTO BUTTON ===
     local sliderRow = Instance.new("Frame")
     sliderRow.Size = UDim2.new(1, -10, 0, 46); sliderRow.BackgroundColor3 = Colors.Slot
     sliderRow.BorderSizePixel = 0; sliderRow.LayoutOrder = order; order += 1; sliderRow.Parent = Scroll
@@ -4129,7 +4142,13 @@ local function loadSniperPanel()
     sliderTitle.Font = Enum.Font.GothamMedium; sliderTitle.TextSize = 10; sliderTitle.TextXAlignment = Enum.TextXAlignment.Left
     sliderTitle.Parent = sliderRow
 
-    -- TOMBOL AUTO SPEED
+    -- speedText DIPINDAH KE ATAS BIAR GAK ERROR
+    local speedText = Instance.new("TextLabel")
+    speedText.Size = UDim2.new(0, 100, 0, 16); speedText.Position = UDim2.new(1, -170, 0, 6)
+    speedText.BackgroundTransparency = 1; speedText.Text = AUTO_SPEED_ACTIVE and "Auto-Pilot..." or string.format("Jeda: %.1fs", EGG_DELAY)
+    speedText.TextColor3 = Colors.SubText; speedText.Font = Enum.Font.Gotham; speedText.TextSize = 10
+    speedText.TextXAlignment = Enum.TextXAlignment.Right; speedText.Parent = sliderRow
+
     local autoBtn = Instance.new("TextButton")
     autoBtn.Size = UDim2.new(0, 50, 0, 18); autoBtn.Position = UDim2.new(1, -60, 0, 6)
     autoBtn.BackgroundColor3 = AUTO_SPEED_ACTIVE and Color3.fromRGB(150, 255, 150) or Color3.fromRGB(50, 50, 60)
@@ -4144,7 +4163,7 @@ local function loadSniperPanel()
             autoBtn.Text = "AUTO: ON"
             autoBtn.BackgroundColor3 = Color3.fromRGB(150, 255, 150)
             autoBtn.TextColor3 = Color3.fromRGB(0, 50, 0)
-            auto_delay = 1.0 -- Reset
+            auto_delay = 1.0
             speedText.Text = "Auto-Pilot..."
         else
             autoBtn.Text = "AUTO: OFF"
@@ -4153,12 +4172,6 @@ local function loadSniperPanel()
             speedText.Text = string.format("Jeda: %.1fs", EGG_DELAY)
         end
     end)
-
-    local speedText = Instance.new("TextLabel")
-    speedText.Size = UDim2.new(0, 100, 0, 16); speedText.Position = UDim2.new(1, -170, 0, 6)
-    speedText.BackgroundTransparency = 1; speedText.Text = AUTO_SPEED_ACTIVE and "Auto-Pilot..." or string.format("Jeda: %.1fs", EGG_DELAY)
-    speedText.TextColor3 = Colors.SubText; speedText.Font = Enum.Font.Gotham; speedText.TextSize = 10
-    speedText.TextXAlignment = Enum.TextXAlignment.Right; speedText.Parent = sliderRow
 
     local barBg = Instance.new("Frame")
     barBg.Size = UDim2.new(1, -20, 0, 8); barBg.Position = UDim2.new(0, 10, 0, 28)
@@ -4188,7 +4201,6 @@ local function loadSniperPanel()
     end)
     RunService.RenderStepped:Connect(function()
         if dragging then
-            -- Kalau digeser, matikan Auto Speed
             if AUTO_SPEED_ACTIVE then
                 AUTO_SPEED_ACTIVE = false
                 autoBtn.Text = "AUTO: OFF"
@@ -4215,7 +4227,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v43 - Auto-Pilot Mode Active! Script akan nyesuain kecepatan sendiri.")
+print("[SNIPE] ✅ v44 - Tombol Auto Snipe FIXED. Auto-Pilot Ready.")
 
 end -- InstallSnipe
 InstallSnipe()
