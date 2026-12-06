@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v50 (FINAL - MERGED UI, NO ERRORS, SILENT)
+-- AUTO SNIPE v51 (FIX FREEZE & UI BLOCKING)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3550,9 +3550,9 @@ local UserInputService = game:GetService("UserInputService")
 selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN AWAL =====
-local EGG_DELAY       = 1.0    -- Auto-Pilot mulai dari 1 detik
-local STALE_AFTER     = 3.0    -- Buang antrean jika > 3 detik (Biar gak nembak hantu)
-local WATCH_INTERVAL  = 0.3    -- Scan server
+local EGG_DELAY       = 1.0    
+local STALE_AFTER     = 3.0    
+local WATCH_INTERVAL  = 0.3    
 local RETRY_AFTER     = 5      
 
 local SNIPE = {
@@ -3562,7 +3562,13 @@ local SNIPE = {
 
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastShotTime = 0
-local snipeStatusLabel = nil -- Variabel buat update teks di UI
+local snipeStatusLabel = nil 
+
+-- Warna hardcode buat jaga-jaga kalau Hub gak punya warna tertentu
+local COLOR_TEXT = Colors.Text or Color3.fromRGB(255, 255, 255)
+local COLOR_SUBTEXT = Colors.SubText or Color3.fromRGB(180, 180, 180)
+local COLOR_BG = Colors.Slot or Color3.fromRGB(40, 40, 45)
+local COLOR_BORDER = ThemeColors[ActiveTheme] and ThemeColors[ActiveTheme].border or Color3.fromRGB(70, 70, 80)
 
 -- ============================================================
 -- REMOTES
@@ -3664,16 +3670,25 @@ local function isRaritySelected(rar)
 end
 
 -- ============================================================
--- DETEKSI LIMIT (SIMPLE & RINGAN)
+-- DETEKSI LIMIT (SUPER RINGAN - ANTI LAG)
 -- ============================================================
+local lastRateCheck = 0
+local isCurrentlyLimited = false
+
 local function isRateLimited()
+    if os.clock() - lastRateCheck < 2.0 then return isCurrentlyLimited end
+    lastRateCheck = os.clock()
+    isCurrentlyLimited = false
+    
     local pg = LocalPlayer:FindFirstChild("PlayerGui")
-    if not pg then return false end
-    for _, v in ipairs(pg:GetDescendants()) do
-        if v:IsA("TextLabel") and v.Visible and v.Text ~= "" then
-            local txt = string.lower(v.Text)
-            if string.find(txt, "wait a moment") or string.find(txt, "tunggu") then
-                return true
+    if pg then
+        for _, v in ipairs(pg:GetDescendants()) do
+            if v:IsA("TextLabel") and v.Visible and v.Text ~= "" then
+                local txt = string.lower(v.Text)
+                if string.find(txt, "wait a moment") or string.find(txt, "tunggu") then
+                    isCurrentlyLimited = true
+                    return true
+                end
             end
         end
     end
@@ -3681,28 +3696,27 @@ local function isRateLimited()
 end
 
 -- ============================================================
--- ENGINE PENEMBAKAN (HEARTBEAT LOOP)
+-- ENGINE PENEMBAKAN
 -- ============================================================
 task.spawn(function()
     while true do
         task.wait(0.05) 
         
         if SNIPE.active then
-            -- Cek Limit
             if isRateLimited() then
-                EGG_DELAY = math.min(3.0, EGG_DELAY + 0.1) -- Melambat
+                EGG_DELAY = math.min(3.0, EGG_DELAY + 0.1) 
             else
                 if #firingQueue == 0 then
-                    EGG_DELAY = math.max(0.1, EGG_DELAY - 0.005) -- Ngebut pelan-pelan
+                    EGG_DELAY = math.max(0.1, EGG_DELAY - 0.005) 
                 end
             end
 
-            -- Update UI Status secara langsung
             if snipeStatusLabel then
-                snipeStatusLabel.Text = string.format("Auto-Pilot: %.1fs", EGG_DELAY)
+                pcall(function()
+                    snipeStatusLabel.Text = string.format("Auto-Pilot: %.1fs", EGG_DELAY)
+                end)
             end
 
-            -- Eksekusi Tembakan
             if #firingQueue > 0 and os.clock() - lastShotTime >= EGG_DELAY then
                 local target = firingQueue[1]
                 local age = os.clock() - target.t
@@ -3828,8 +3842,22 @@ local function startSnipe()
     return true
 end
 
+local lastScan = 0
+local function forceScan()
+    if not SNIPE.active then return end
+    if os.clock() - lastScan < 0.5 then return end 
+    lastScan = os.clock()
+    task.spawn(function()
+        local RM = getRemotes()
+        if RM then
+            if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
+            RM.watch:FireServer(buildZoneArray())
+        end
+    end)
+end
+
 -- ============================================================
--- PANEL UI (MERGED)
+-- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -3855,28 +3883,28 @@ local function loadSniperPanel()
     -- FARM
     createUiOnlySectionLabel("FARM", order); order += 1
     local dropdownRow = Instance.new("Frame")
-    dropdownRow.Size = UDim2.new(1, -10, 0, 42); dropdownRow.BackgroundColor3 = Colors.Slot
+    dropdownRow.Size = UDim2.new(1, -10, 0, 42); dropdownRow.BackgroundColor3 = COLOR_BG
     dropdownRow.BorderSizePixel = 0; dropdownRow.LayoutOrder = order; order += 1; dropdownRow.Parent = Scroll
     Instance.new("UICorner", dropdownRow).CornerRadius = UDim.new(0, 6)
-    local drStroke = Instance.new("UIStroke", dropdownRow); drStroke.Color = ThemeColors[ActiveTheme].border
+    local drStroke = Instance.new("UIStroke", dropdownRow); drStroke.Color = COLOR_BORDER
     drStroke.Thickness = 1; drStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; drStroke.Parent = dropdownRow
     if registerBorder then registerBorder(drStroke) end
 
     local drTitle = Instance.new("TextLabel")
     drTitle.Size = UDim2.new(1, -145, 0, 16); drTitle.Position = UDim2.new(0, 10, 0, 6)
-    drTitle.BackgroundTransparency = 1; drTitle.Text = "Select Zone"; drTitle.TextColor3 = Colors.Text
+    drTitle.BackgroundTransparency = 1; drTitle.Text = "Select Zone"; drTitle.TextColor3 = COLOR_TEXT
     drTitle.Font = Enum.Font.GothamMedium; drTitle.TextSize = 11; drTitle.TextXAlignment = Enum.TextXAlignment.Left; drTitle.Parent = dropdownRow
 
     local drDesc = Instance.new("TextLabel")
     drDesc.Size = UDim2.new(1, -145, 0, 12); drDesc.Position = UDim2.new(0, 10, 0, 22)
     drDesc.BackgroundTransparency = 1; drDesc.Text = "Pilih satu atau beberapa zona"
-    drDesc.TextColor3 = Colors.SubText; drDesc.Font = Enum.Font.Gotham; drDesc.TextSize = 9
+    drDesc.TextColor3 = COLOR_SUBTEXT; drDesc.Font = Enum.Font.Gotham; drDesc.TextSize = 9
     drDesc.TextXAlignment = Enum.TextXAlignment.Left; drDesc.Parent = dropdownRow
 
     local dropBox = Instance.new("TextButton")
     dropBox.Size = UDim2.new(0, 125, 0, 24); dropBox.Position = UDim2.new(1, -135, 0.5, -12)
     dropBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42); dropBox.BorderSizePixel = 0
-    dropBox.TextColor3 = Colors.Text; dropBox.Font = Enum.Font.Gotham; dropBox.TextSize = 10
+    dropBox.TextColor3 = COLOR_TEXT; dropBox.Font = Enum.Font.Gotham; dropBox.TextSize = 10
     dropBox.AutoButtonColor = false; dropBox.Parent = dropdownRow
     Instance.new("UICorner", dropBox).CornerRadius = UDim.new(0, 5)
 
@@ -3885,7 +3913,7 @@ local function loadSniperPanel()
     popup.BorderSizePixel = 0; popup.Visible = false; popup.ZIndex = 100
     popup.ClipsDescendants = true; popup.Parent = PopupLayer; zPopupFrame = popup
     Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 5)
-    local popupStroke = Instance.new("UIStroke", popup); popupStroke.Color = Colors.Stroke
+    local popupStroke = Instance.new("UIStroke", popup); popupStroke.Color = Colors.Stroke or COLOR_BORDER
     popupStroke.Thickness = 1; popupStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; popupStroke.Parent = popup
 
     local popupScroll = Instance.new("ScrollingFrame")
@@ -3916,7 +3944,7 @@ local function loadSniperPanel()
             local item = Instance.new("TextButton")
             item.Size = UDim2.new(1, -6, 0, 27); item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
             item.BackgroundTransparency = isSelected and 0 or 1; item.Text = (isSelected and "✓  " or "    ") .. zoneName
-            item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
+            item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or COLOR_TEXT
             item.Font = Enum.Font.GothamMedium; item.TextSize = 10; item.TextXAlignment = Enum.TextXAlignment.Left
             item.AutoButtonColor = false; item.LayoutOrder = index; item.ZIndex = 102; item.Parent = popupScroll
             Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
@@ -3926,6 +3954,7 @@ local function loadSniperPanel()
                 if zoneName == "None" then table.clear(selectedZones) else selectedZones[zoneName] = not selectedZones[zoneName] or nil end
                 updateZoneDisplay(); refreshZonePopup()
                 if rPopupVisible then refreshRarityPopup() end
+                forceScan()
             end)
         end
     end
@@ -3937,27 +3966,27 @@ local function loadSniperPanel()
     -- RARITY
     createUiOnlySectionLabel("RARITY", order); order += 1
     local rarRow = Instance.new("Frame")
-    rarRow.Size = UDim2.new(1, -10, 0, 42); rarRow.BackgroundColor3 = Colors.Slot
+    rarRow.Size = UDim2.new(1, -10, 0, 42); rarRow.BackgroundColor3 = COLOR_BG
     rarRow.BorderSizePixel = 0; rarRow.LayoutOrder = order; order += 1; rarRow.Parent = Scroll
     Instance.new("UICorner", rarRow).CornerRadius = UDim.new(0, 6)
-    local rrStroke = Instance.new("UIStroke", rarRow); rrStroke.Color = ThemeColors[ActiveTheme].border
+    local rrStroke = Instance.new("UIStroke", rarRow); rrStroke.Color = COLOR_BORDER
     rrStroke.Thickness = 1; rrStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; rrStroke.Parent = rarRow
     if registerBorder then registerBorder(rrStroke) end
 
     local rrTitle = Instance.new("TextLabel")
     rrTitle.Size = UDim2.new(1, -145, 0, 16); rrTitle.Position = UDim2.new(0, 10, 0, 6)
-    rrTitle.BackgroundTransparency = 1; rrTitle.Text = "Select Rarty"; rrTitle.TextColor3 = Colors.Text
+    rrTitle.BackgroundTransparency = 1; rrTitle.Text = "Select Rarty"; rrTitle.TextColor3 = COLOR_TEXT
     rrTitle.Font = Enum.Font.GothamMedium; rrTitle.TextSize = 11; rrTitle.TextXAlignment = Enum.TextXAlignment.Left; rrTitle.Parent = rarRow
 
     local rrDesc = Instance.new("TextLabel")
     rrDesc.Size = UDim2.new(1, -145, 0, 12); rrDesc.Position = UDim2.new(0, 10, 0, 22)
-    rrDesc.BackgroundTransparency = 1; rrDesc.Text = "Pilih Rarty"; rrDesc.TextColor3 = Colors.SubText
+    rrDesc.BackgroundTransparency = 1; rrDesc.Text = "Pilih Rarty"; rrDesc.TextColor3 = COLOR_SUBTEXT
     rrDesc.Font = Enum.Font.Gotham; rrDesc.TextSize = 9; rrDesc.TextXAlignment = Enum.TextXAlignment.Left; rrDesc.Parent = rarRow
 
     local rBox = Instance.new("TextButton")
     rBox.Size = UDim2.new(0, 125, 0, 24); rBox.Position = UDim2.new(1, -135, 0.5, -12)
     rBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42); rBox.BorderSizePixel = 0
-    rBox.TextColor3 = Colors.Text; rBox.Font = Enum.Font.Gotham; rBox.TextSize = 10
+    rBox.TextColor3 = COLOR_TEXT; rBox.Font = Enum.Font.Gotham; rBox.TextSize = 10
     rBox.AutoButtonColor = false; rBox.Text = "Pilih Rarty"; rBox.Parent = rarRow
     Instance.new("UICorner", rBox).CornerRadius = UDim.new(0, 5)
 
@@ -3966,7 +3995,7 @@ local function loadSniperPanel()
     rPopup.BorderSizePixel = 0; rPopup.Visible = false; rPopup.ZIndex = 100
     rPopup.ClipsDescendants = true; rPopup.Parent = PopupLayer; rPopupFrame = rPopup
     Instance.new("UICorner", rPopup).CornerRadius = UDim.new(0, 5)
-    local rpStroke = Instance.new("UIStroke", rPopup); rpStroke.Color = Colors.Stroke
+    local rpStroke = Instance.new("UIStroke", rPopup); rpStroke.Color = Colors.Stroke or COLOR_BORDER
     rpStroke.Thickness = 1; rpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; rpStroke.Parent = rPopup
 
     local rScroll = Instance.new("ScrollingFrame")
@@ -4021,8 +4050,10 @@ local function loadSniperPanel()
                         btn.Text = (sel and "✓  " or "    ") .. r
                         btn.BackgroundColor3 = sel and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
                         btn.BackgroundTransparency = sel and 0 or 1
-                        btn.TextColor3 = sel and Color3.fromRGB(28, 28, 34) or Colors.Text
+                        btn.TextColor3 = sel and Color3.fromRGB(28, 28, 34) or COLOR_TEXT
                     end
+                    forceScan() -- LANGSUNG SCAN
+                    closePopups() -- LANGSUNG TUTUP BIAR GAK NGE-BLOCK TOMBOL
                 end)
                 item:SetAttribute("RarityName", rar)
                 table.insert(cachedRarityButtons, item)
@@ -4038,7 +4069,7 @@ local function loadSniperPanel()
                 btn.Text = (isSelected and "✓  " or "    ") .. rar
                 btn.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
                 btn.BackgroundTransparency = isSelected and 0 or 1
-                btn.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
+                btn.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or COLOR_TEXT
             end
         end
     end
@@ -4048,31 +4079,28 @@ local function loadSniperPanel()
     end)
     updateRarityDisplay()
 
-    -- ==========================================
-    -- AUTOMATIC SNIPE (MERGED STATUS)
-    -- ==========================================
+    -- AUTOMATIC SNIPE
     createUiOnlySectionLabel("Automatic Snipe", order); order += 1
     
     local card = Instance.new("Frame")
-    card.Size = UDim2.new(1, -10, 0, 52); card.BackgroundColor3 = Colors.Slot
+    card.Size = UDim2.new(1, -10, 0, 52); card.BackgroundColor3 = COLOR_BG
     card.BorderSizePixel = 0; card.LayoutOrder = order; order += 1; card.ClipsDescendants = false; card.Parent = Scroll
     Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
-    local stroke = Instance.new("UIStroke", card); stroke.Color = ThemeColors[ActiveTheme].border
+    local stroke = Instance.new("UIStroke", card); stroke.Color = COLOR_BORDER
     stroke.Thickness = 1; stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Parent = card
     if registerBorder then registerBorder(stroke) end
 
     local titleLabel = Instance.new("TextLabel")
     titleLabel.Size = UDim2.new(1, -62, 0, 16); titleLabel.Position = UDim2.new(0, 10, 0, 8)
-    titleLabel.BackgroundTransparency = 1; titleLabel.Text = "Automatic Snipe"; titleLabel.TextColor3 = Colors.Text
+    titleLabel.BackgroundTransparency = 1; titleLabel.Text = "Automatic Snipe"; titleLabel.TextColor3 = COLOR_TEXT
     titleLabel.Font = Enum.Font.GothamSemibold; titleLabel.TextSize = 11; titleLabel.TextXAlignment = Enum.TextXAlignment.Left
     titleLabel.ZIndex = 2; titleLabel.Parent = card
 
-    -- Ini label status yang udah digabung
     snipeStatusLabel = Instance.new("TextLabel")
     snipeStatusLabel.Size = UDim2.new(1, -62, 0, 18); snipeStatusLabel.Position = UDim2.new(0, 10, 0, 26)
     snipeStatusLabel.BackgroundTransparency = 1
     snipeStatusLabel.Text = "Auto-Pilot: Standby" 
-    snipeStatusLabel.TextColor3 = Colors.SubText
+    snipeStatusLabel.TextColor3 = COLOR_SUBTEXT
     snipeStatusLabel.Font = Enum.Font.Gotham; snipeStatusLabel.TextSize = 9; snipeStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
     snipeStatusLabel.ZIndex = 2; snipeStatusLabel.Parent = card
 
@@ -4096,10 +4124,10 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 snipeStatusLabel.Text = "⚠ " .. tostring(err)
-                snipeStatusLabel.TextColor3 = Color3.fromRGB(255, 50, 50) -- MERAH AMAN
+                snipeStatusLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
                 task.wait(2)
                 snipeStatusLabel.Text = "Auto-Pilot: Standby"
-                snipeStatusLabel.TextColor3 = Colors.SubText
+                snipeStatusLabel.TextColor3 = COLOR_SUBTEXT
                 return
             end
         else
@@ -4111,7 +4139,7 @@ local function loadSniperPanel()
         
         if not isOn then
             snipeStatusLabel.Text = "Auto-Pilot: Standby"
-            snipeStatusLabel.TextColor3 = Colors.SubText
+            snipeStatusLabel.TextColor3 = COLOR_SUBTEXT
         end
     end)
 
