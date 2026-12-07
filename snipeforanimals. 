@@ -4330,7 +4330,21 @@ local function loadSniperPanel()
 
 end
 
-createSidebarButton("Sniper", 1, "116283929226535", loadSniperPanel)
+task.spawn(function()
+    local sniperBtn = createSidebarButton("Sniper", 1, "116283929226535", loadSniperPanel)
+    local ic = sniperBtn and sniperBtn:FindFirstChild("Icon")
+    if ic then
+        local iconSize = 24   -- ganti angka ini saja
+        sniperBtn.Size = UDim2.new(1, 0, 0, math.max(26, iconSize + 4))
+        ic.Size = UDim2.new(0, iconSize, 0, iconSize)
+        ic.Position = UDim2.new(0, 5, 0.5, -math.floor(iconSize / 2))
+        local lbl = sniperBtn:FindFirstChild("Label")
+        if lbl then
+            lbl.Position = UDim2.new(0, iconSize + 9, 0, 0)
+            lbl.Size = UDim2.new(1, -(iconSize + 9), 1, 0)
+        end
+    end
+end)
 print("[SNIPE] v43 - Fast Queue + Instant Shoot | Anti Miss")
 
 end -- InstallSnipe
