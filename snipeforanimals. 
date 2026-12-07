@@ -4725,7 +4725,7 @@ task.spawn(function()
     local ecoBtn = createSidebarButton("Economy", 2, "117984573145724", loadEconomyPanel)
     local ic = ecoBtn and ecoBtn:FindFirstChild("Icon")
     if ic then
-        ic.Size = UDim2.new(0, 18, 0, 18)        -- ini ukurannya (lebar, tinggi) dalam piksel
+        ic.Size = UDim2.new(0, 20, 0, 18)        -- ini ukurannya (lebar, tinggi) dalam piksel
         ic.Position = UDim2.new(0, 5, 0.5, -9)   -- angka terakhir = setengah tinggi, dibuat negatif
     end
 end)
