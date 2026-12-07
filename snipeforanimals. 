@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v41 (GACOR + FILTER FIX + INSTANT SPAM)
+-- AUTO SNIPE v42 (HARDSPAWN/HARDWATCH/FILTER FIX TOTAL)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3549,12 +3549,12 @@ local UserInputService = game:GetService("UserInputService")
 
 selectedZones = selectedZones or {}
 
--- ===== PENGATURAN (FIX TOTAL) =====
+-- ===== PENGATURAN (UI TETAP) =====
 local DEBUG              = true
-local FX_DELAY           = 0.01    -- Gap mini ShotFx -> Shoot
-local EGG_DELAY          = 0.15    -- ⚡ Jeda antar tembakan (Sangat Cepat)
-local STALE_AFTER        = 25.0    -- Hewan basi tidak ditembak
-local WATCH_INTERVAL     = 0.5     -- Scan tarik data tiap 0.5s (Aman dari rate limit)
+local FX_DELAY           = 0.01    
+local EGG_DELAY          = 0.15    -- Jeda antar tembakan (Tetap cepat)
+local STALE_AFTER        = 25.0    
+local WATCH_INTERVAL     = 0.5     -- Scan tarik data tiap 0.5s
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3611,7 +3611,6 @@ local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Sec
 local RARITY_RANK = {}
 for i, r in ipairs(RARITY_LIST) do RARITY_RANK[r] = i end
 
--- Pembersih nama (Hapus #123, (angka), dll)
 local function cleanName(n)
     if not n then return "" end
     n = tostring(n):lower()
@@ -3653,50 +3652,71 @@ for zoneId, zone in pairs(ZONE_DATA) do
     end
 end
 
--- PENGUATAN FILTER PENCARIAN NAMA HEWAN
-local function getAnimalInfo(name, directRarity)
+-- ============================================================
+-- 🛠️ FIX FILTER: PENGUATAN PENCARIAN NAMA HEWAN
+-- ============================================================
+local function getAnimalInfo(name, directRarity, directZone)
+    local foundRar = nil
+    local foundZone = nil
+
+    -- 1. Coba cari berdasarkan Nama
     if name and type(name) == "string" and name ~= "" and name ~= "Unknown" then
         local cName = cleanName(name)
         if cName ~= "" then
-            -- 1. Exact Match
-            local rar = ANIMAL_RARITY_MAP[cName]
-            local zone = ANIMAL_ZONE_MAP[cName]
-            if rar then return rar, zone end
+            foundRar = ANIMAL_RARITY_MAP[cName]
+            foundZone = ANIMAL_ZONE_MAP[cName]
 
-            -- 2. Fuzzy Match (Jika nama ada embel-embel)
-            local bestKey
-            for k in pairs(ANIMAL_RARITY_MAP) do
-                if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then bestKey = k end
+            -- Kalau ga ketemu, coba Fuzzy Match
+            if not foundRar then
+                local bestKey
+                for k in pairs(ANIMAL_RARITY_MAP) do
+                    if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then bestKey = k end
+                end
+                if bestKey then
+                    foundRar = ANIMAL_RARITY_MAP[bestKey]
+                    foundZone = ANIMAL_ZONE_MAP[bestKey]
+                end
             end
-            if bestKey then return ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey] end
         end
     end
-    if directRarity then return normalizeRarity(directRarity), nil end
-    return "Unknown", nil
+
+    -- 2. Kalau Rarity dari Nama ga dapet, pakai directRarity dari server
+    if not foundRar and directRarity then
+        foundRar = normalizeRarity(directRarity)
+    end
+
+    -- 3. Kalau Zona dari Nama ga dapet, pakai directZone dari server
+    if not foundZone and directZone then
+        foundZone = tonumber(directZone) or directZone
+    end
+
+    return foundRar or "Unknown", foundZone
 end
 
--- Cek apakah Rarity dipilih
+-- Cek Filter Rarity (Diperkuat handle string/number)
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
-    if count == 0 then return true end -- Jika kosong, tembak semua
+    if count == 0 then return true end -- Kosong = tembak semua
     
-    local rarLower = string.lower(tostring(rar or "Unknown"))
+    local rarStr = string.lower(tostring(rar or "Unknown"))
     for selRar, isOn in pairs(SNIPE.rarities) do
-        if isOn and string.lower(tostring(selRar)) == rarLower then return true end
+        if isOn and string.lower(tostring(selRar)) == rarStr then return true end
     end
     return false
 end
 
--- Cek apakah Zona dipilih
+-- Cek Filter Zona (Diperkuat handle string/number)
 local function isZoneSelected(zoneId)
     local hasZones = false
     for _, isSel in pairs(selectedZones) do if isSel then hasZones = true; break end end
-    if not hasZones then return true end -- Jika kosong, tembak semua zona
-    if zoneId == nil then return true end -- Jika zona tidak diketahui, loloskan
+    if not hasZones then return true end -- Kosong = tembak semua
     
-    local zoneName = ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
-    return (selectedZones["Zona " .. tostring(zoneId)] == true)
+    if zoneId == nil then return true end -- Unknown zone = loloskan
+    
+    local zIdStr = tostring(zoneId)
+    local zoneName = ZONE_DATA[tonumber(zIdStr)] and ZONE_DATA[tonumber(zIdStr)].name
+    return (selectedZones["Zona " .. zIdStr] == true)
         or (zoneName ~= nil and selectedZones[zoneName] == true)
 end
 
@@ -3724,8 +3744,7 @@ task.spawn(function()
                     lastShot[target.id] = os.clock()
 
                     if DEBUG then
-                        print(string.format("[SNIPE] 🔫 Tembak %s (Rarity: %s | Age: %.1fs)",
-                            tostring(target.name), tostring(target.rarity), age))
+                        print(string.format("[SNIPE] 🔫 Tembak %s (Rarity: %s | Zona: %s)", tostring(target.name), tostring(target.rarity), tostring(target.zoneId)))
                     end
                     task.wait(EGG_DELAY)
                 else
@@ -3733,7 +3752,7 @@ task.spawn(function()
                 end
             else
                 if DEBUG then
-                    print(string.format("[SKIP] ❌ %s | Filter tidak cocok", tostring(target.name)))
+                    print(string.format("[SKIP] ❌ %s | Rarity: %s | Zona: %s (Gak lolos filter)", tostring(target.name), tostring(target.rarity), tostring(target.zoneId)))
                 end
             end
         else
@@ -3747,8 +3766,7 @@ local function queueAnimal(id, name, directRarity, directZone)
     local last = lastShot[id]
     if last and os.clock() - last < 2.0 then return end
 
-    local rar, zoneId = getAnimalInfo(name, directRarity)
-    if directZone then zoneId = tonumber(directZone) or directZone end
+    local rar, zoneId = getAnimalInfo(name, directRarity, directZone)
 
     -- Cek filter sebelum masuk antrean
     if not isRaritySelected(rar) then return end
@@ -3760,7 +3778,6 @@ local function queueAnimal(id, name, directRarity, directZone)
         rank = RARITY_RANK[rar] or 0, t = os.clock()
     })
     
-    -- Urutkan berdasarkan rarity tertinggi
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
@@ -3770,20 +3787,28 @@ local function queueAnimal(id, name, directRarity, directZone)
 end
 
 -- ============================================================
--- LISTENER SPAWN (Langsung tembak jika lolos filter)
+-- 🛠️ FIX HARDPAWN: EKSTRAKSI DATA SERVER
 -- ============================================================
 local function extractAnimals(v, depth)
-    if type(v) ~= "table" or depth > 3 then return end
-    local id = v.Id or v.id or v.ID
-    local name = v.Name or v.name or v.AnimalName or v.animalName
-    local rarity = v.Rarity or v.rarity
-    local zone = v.Zone or v.zone or v.ZoneId or v.zoneId
+    if type(v) ~= "table" or depth > 4 then return end
+    
+    -- Paksa semua data jadi string/number yang bener
+    local id = v.Id or v.id or v.ID or v[1]
+    local name = v.Name or v.name or v.AnimalName or v.animalName or v[2]
+    local rarity = v.Rarity or v.rarity or v.RarityName or v[3]
+    local zone = v.Zone or v.zone or v.ZoneId or v.zoneId or v[4]
 
     if id ~= nil and (type(name) == "string" or type(rarity) == "string") then
         queueAnimal(id, name or "Unknown", rarity, zone)
         return
     end
-    for _, child in pairs(v) do extractAnimals(child, depth + 1) end
+    
+    -- Rekursif kalau isinya tabel bersarang (kadang server ngirim pakai array)
+    for _, child in pairs(v) do 
+        if type(child) == "table" then
+            extractAnimals(child, depth + 1) 
+        end
+    end
 end
 
 local function connectSpawn()
@@ -3793,13 +3818,17 @@ local function connectSpawn()
     SNIPE.spawnConn = R.spawn.OnClientEvent:Connect(function(...)
         if not SNIPE.active then return end
         local args = table.pack(...)
-        pcall(function() for i = 1, args.n do extractAnimals(args[i], 0) end end)
+        pcall(function() 
+            for i = 1, args.n do 
+                extractAnimals(args[i], 0) 
+            end 
+        end)
     end)
     return true
 end
 
 -- ============================================================
--- FORCE SCAN (TARIK DATA DARI SERVER)
+-- 🛠️ FIX HARDWATCH (SCAN): TARIK DATA DARI SERVER
 -- ============================================================
 local lastScan = 0
 local function forceScan()
@@ -3810,9 +3839,13 @@ local function forceScan()
     task.spawn(function()
         local RM = getRemotes()
         if not RM then return end
+        
+        -- Pastiin listener gak putus
         if SNIPE.connectedSpawn ~= RM.spawn or (SNIPE.spawnConn and not SNIPE.spawnConn.Connected) then
             connectSpawn()
         end
+        
+        -- Tembak Watch buat minta data
         pcall(function() RM.watch:FireServer(buildZoneArray()) end)
     end)
 end
@@ -3847,7 +3880,7 @@ local function startSnipe()
     lastScan = 0
     connectSpawn()
     
-    -- Tarik data pertama kali secara instan
+    -- Tarik data pertama secara instan
     forceScan()
 
     -- Loop tarik data (repeat)
@@ -3861,7 +3894,7 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI
+-- PANEL UI (TIDAK DIUBAH SAMA SEKALI)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -4043,7 +4076,7 @@ local function loadSniperPanel()
     end)
     updateRarityDisplay()
 
-    -- TOGGLE SNIPE (TANPA SLIDER)
+    -- TOGGLE SNIPE
     createUiOnlySectionLabel("Automatic Snipe", order); order += 1
     local card = Instance.new("Frame")
     card.Size = UDim2.new(1, -10, 0, 44); card.BackgroundColor3 = Colors.Slot
@@ -4052,13 +4085,13 @@ local function loadSniperPanel()
     
     local titleLabel = Instance.new("TextLabel")
     titleLabel.Size = UDim2.new(1, -62, 0, 16); titleLabel.Position = UDim2.new(0, 10, 0, 6)
-    titleLabel.BackgroundTransparency = 1; titleLabel.Text = "Automatic Snipe (Gacor)"; titleLabel.TextColor3 = Colors.Text
+    titleLabel.BackgroundTransparency = 1; titleLabel.Text = "Automatic Snipe"; titleLabel.TextColor3 = Colors.Text
     titleLabel.Font = Enum.Font.GothamSemibold; titleLabel.TextSize = 11; titleLabel.TextXAlignment = Enum.TextXAlignment.Left
     titleLabel.Parent = card
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Kecepatan fix 0.15s"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Hardwatch Scan"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.Parent = card
 
@@ -4083,7 +4116,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v41 — Filter Fix | Instant Auto Snipe | Speed 0.15s")
+print("[SNIPE] ✅ v42 — HardSpawn/HardWatch/Filter FIX TOTAL")
 
 end
 InstallSnipe()
