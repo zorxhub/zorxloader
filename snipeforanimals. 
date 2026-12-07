@@ -5130,3 +5130,52 @@ task.spawn(function()
         end
     end)
 end)
+
+task.spawn(function()
+    -- ==========================================
+    -- 1. FIX SNIPER
+    -- ==========================================
+    local sniperBtn = createSidebarButton("Sniper", 1, "116283929226535", loadSniperPanel)
+    local sniperIc = sniperBtn and sniperBtn:FindFirstChild("Icon")
+    
+    if sniperIc then
+        local iconSize = 20
+        local paddingLeft = 10
+        local textGap = 12
+        
+        sniperBtn.Size = UDim2.new(1, 0, 0, 26)
+        sniperIc.Size = UDim2.new(0, iconSize, 0, iconSize)
+        sniperIc.Position = UDim2.new(0, paddingLeft, 0.5, -math.floor(iconSize / 2))
+        
+        local lbl = sniperBtn:FindFirstChild("Label")
+        if lbl then
+            lbl.Position = UDim2.new(0, paddingLeft + iconSize + textGap, 0, 0)
+            lbl.Size = UDim2.new(1, -(paddingLeft + iconSize + textGap), 1, 0)
+        end
+    end
+
+    -- ==========================================
+    -- 2. FIX ECONOMY
+    -- ==========================================
+    local ecoBtn = createSidebarButton("Economy", 2, "117984573145724", loadEconomyPanel)
+    local ecoIc = ecoBtn and ecoBtn:FindFirstChild("Icon")
+    
+    if ecoIc then
+        local iconSize = 20
+        local paddingLeft = 10
+        local textGap = 12
+        
+        ecoBtn.Size = UDim2.new(1, 0, 0, 26)
+        ecoIc.Size = UDim2.new(0, iconSize, 0, iconSize)
+        ecoIc.Position = UDim2.new(0, paddingLeft, 0.5, -math.floor(iconSize / 2))
+        
+        local lbl = ecoBtn:FindFirstChild("Label")
+        if lbl then
+            lbl.Position = UDim2.new(0, paddingLeft + iconSize + textGap, 0, 0)
+            lbl.Size = UDim2.new(1, -(paddingLeft + iconSize + textGap), 1, 0)
+        end
+    end
+end)
+
+print("[SNIPER] v43 - Fast Queue + Instant Shoot | Anti Miss")
+print("[ECONOMY] Loaded successfully!")
