@@ -3538,7 +3538,8 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v38 (HARDSPAWN 2-3s DELAY + SCAN BERULANG + SHOTFX CEPAT + FAST/INSTANT)
+-- AUTO SNIPE v39 (HARDSPAWN 2-3s DELAY + SCAN BERULANG + SHOTFX CEPAT + FAST/INSTANT)
+-- Zone & Rarity: fast+instant | Slider: live & full-range
 -- ============================================================
 local function InstallSnipe()
 
@@ -3552,7 +3553,7 @@ selectedZones = selectedZones or {}
 -- ===== PENGATURAN =====
 local DEBUG              = true
 local FX_DELAY           = 0.02    -- Gap mini FX → Shoot (ShotFx tetap, dipercepat)
-local EGG_DELAY          = 2.5     -- Jeda antar shot (anti wait-a-moment)
+local EGG_DELAY          = 2.5     -- Jeda antar shot (anti wait-a-moment) — LIVE-EDITABLE
 local STALE_AFTER        = 20.0
 local WATCH_INTERVAL     = 1.0     -- Scan berulang (repeat live)
 local ZONE_PROCESS_WAIT  = 2.5     -- WAJIB: tunggu 2-3s setelah select zona
@@ -3566,11 +3567,33 @@ local SNIPE = {
 }
 
 -- ============================================================
+-- SLIDER STATE (module-level, single listener, anti-leak)
+-- ============================================================
+local sliderDragState = { active = false, applyFn = nil }
+
+RunService.RenderStepped:Connect(function()
+    local st = sliderDragState
+    if st.active and st.applyFn then
+        pcall(st.applyFn, UserInputService:GetMouseLocation().X)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        sliderDragState.active = false
+    end
+end)
+
+-- ============================================================
 -- REMOTES
 -- ============================================================
 local function getRemotes()
     local cur = SNIPE.remotes
-    if cur and cur.spawn.Parent and cur.shoot.Parent and cur.watch.Parent then return cur end
+    if cur and cur.spawn and cur.shoot and cur.watch
+       and cur.spawn.Parent and cur.shoot.Parent and cur.watch.Parent then
+        return cur
+    end
     SNIPE.remotes = nil
     local rem = SR_Services:FindFirstChild("Remotes")
     if not rem then return nil end
@@ -3697,6 +3720,13 @@ local function isZoneSelected(zoneId)
 end
 
 -- ============================================================
+-- FORWARD DECL (biar bisa dipakai di forceScan / startSnipe)
+-- ============================================================
+local buildZoneArray
+local lastScan = 0
+local forceScan
+
+-- ============================================================
 -- LOGIKA PENEMBAKAN (ShotFx CEPAT → gap mini → SHOOT)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
@@ -3714,7 +3744,7 @@ task.spawn(function()
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
                 if R and hrp then
-                    -- 1) SHOTFX dulu (tetap ada, gap mini dipercepat)
+                    -- 1) SHOTFX dulu
                     if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
                     task.wait(FX_DELAY)
 
@@ -3723,11 +3753,11 @@ task.spawn(function()
                     lastShot[target.id] = os.clock()
 
                     if DEBUG then
-                        print(string.format("[SNIPE] 🔫 Tembak %s (Rarity: %s | Age: %.1fs)",
-                            tostring(target.name), tostring(target.rarity), age))
+                        print(string.format("[SNIPE] 🔫 Tembak %s (Rarity: %s | Age: %.1fs | Jeda: %.1fs)",
+                            tostring(target.name), tostring(target.rarity), age, EGG_DELAY))
                     end
 
-                    -- 3) Jeda antar shot
+                    -- 3) Jeda antar shot (EGG_DELAY dibaca LIVE tiap iterasi)
                     task.wait(EGG_DELAY)
                 else
                     task.wait(0.2)
@@ -3739,7 +3769,7 @@ task.spawn(function()
                 end
             end
         else
-            task.wait(0.05)  -- responsif
+            task.wait(0.05)
         end
     end
 end)
@@ -3806,12 +3836,10 @@ local function connectSpawn()
 end
 
 -- ============================================================
--- FORCE SCAN (fast, instant, dengan zone processing check)
+-- FORCE SCAN
 -- ============================================================
-local lastScan = 0
-local function forceScan(minThrottle)
+forceScan = function(minThrottle)
     if not SNIPE.active then return end
-    -- Skip kalau zona sedang processing (2-3s)
     if os.clock() < SNIPE.zoneProcessingUntil then
         if DEBUG then print("[SCAN] ⏳ Zona masih processing, skip") end
         return
@@ -3822,7 +3850,7 @@ local function forceScan(minThrottle)
 
     task.spawn(function()
         local RM = getRemotes()
-        if RM then
+        if RM and buildZoneArray then
             if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
             pcall(function() RM.watch:FireServer(buildZoneArray()) end)
         end
@@ -3830,9 +3858,9 @@ local function forceScan(minThrottle)
 end
 
 -- ============================================================
--- START / STOP
+-- BUILD ZONE ARRAY
 -- ============================================================
-function buildZoneArray()
+buildZoneArray = function()
     local zonesArr = {}
     for i = 1, 18 do
         if selectedZones["Zona " .. i] or (ZONE_DATA[i] and selectedZones[ZONE_DATA[i].name]) then
@@ -3843,6 +3871,9 @@ function buildZoneArray()
     return zonesArr
 end
 
+-- ============================================================
+-- START / STOP
+-- ============================================================
 local function stopSnipe()
     SNIPE.active = false
     firingQueue = {}
@@ -3861,26 +3892,26 @@ local function startSnipe()
     SNIPE.zoneProcessingUntil = 0
     connectSpawn()
 
-    -- BURST INSTAN 3x biar cepat detect
+    -- BURST INSTAN 3x
     task.spawn(function()
         for _, delay in ipairs(SCAN_BURST_DELAYS) do
             if not SNIPE.active then return end
             if delay > 0 then task.wait(delay) end
             local RM = getRemotes()
-            if RM then
+            if RM and buildZoneArray then
                 if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
                 pcall(function() RM.watch:FireServer(buildZoneArray()) end)
             end
         end
     end)
 
-    -- SCAN BERULANG (repeat live) — skip saat zona processing
+    -- SCAN BERULANG
     SNIPE.watchLoop = task.spawn(function()
         while SNIPE.active do
             if os.clock() >= SNIPE.zoneProcessingUntil then
                 pcall(function()
                     local RM = getRemotes()
-                    if RM then
+                    if RM and buildZoneArray then
                         if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
                         RM.watch:FireServer(buildZoneArray())
                     end
@@ -3896,11 +3927,18 @@ end
 -- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
+    -- Reset slider drag state saat panel reload (biar nggak nyangkut)
+    sliderDragState.active = false
+    sliderDragState.applyFn = nil
+
     clearContent()
     local order = 1
     local zPopupVisible, rPopupVisible = false, false
     local zPopupFrame, rPopupFrame = nil, nil
     local cachedRarityButtons = {}
+
+    -- Forward decl: biar zone handler bisa panggil refreshRarityPopup
+    local refreshRarityPopup = nil
 
     local function closePopups()
         if zPopupFrame then zPopupFrame.Visible = false; zPopupFrame.Size = UDim2.new(0, 125, 0, 0) end
@@ -3911,8 +3949,13 @@ local function loadSniperPanel()
     local function makePopupFollow(btn, popupFrame)
         local conn
         conn = RunService.RenderStepped:Connect(function()
-            if not popupFrame.Visible or not btn.Parent or not popupFrame.Parent then conn:Disconnect(); return end
-            popupFrame.Position = UDim2.new(0, btn.AbsolutePosition.X - PopupLayer.AbsolutePosition.X - 3, 0, btn.AbsolutePosition.Y - PopupLayer.AbsolutePosition.Y + btn.AbsoluteSize.Y + 2)
+            if not popupFrame or not popupFrame.Visible or not btn.Parent or not popupFrame.Parent then
+                conn:Disconnect(); return
+            end
+            popupFrame.Position = UDim2.new(
+                0, btn.AbsolutePosition.X - PopupLayer.AbsolutePosition.X - 3,
+                0, btn.AbsolutePosition.Y - PopupLayer.AbsolutePosition.Y + btn.AbsoluteSize.Y + 2
+            )
         end)
     end
 
@@ -3973,7 +4016,6 @@ local function loadSniperPanel()
         dropBox.Text = (count == 0) and "Pilih Zona" or (tostring(count) .. " Zona dipilih")
     end
 
-    -- Helper: update style item TANPA destroy (fix "jalan sekali")
     local function applyZoneItemStyle(item, isSelected, zoneName)
         item.Text = (isSelected and "✓  " or "    ") .. zoneName
         item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
@@ -3981,7 +4023,6 @@ local function loadSniperPanel()
         item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
     end
 
-    -- Update tampilan semua item in-place (NGGAK destroy)
     local function updateAllZoneItems()
         for _, child in ipairs(popupScroll:GetChildren()) do
             if child:IsA("TextButton") then
@@ -4000,9 +4041,11 @@ local function loadSniperPanel()
     end
 
     local function refreshZonePopup()
-        for _, child in ipairs(popupScroll:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
+        for _, child in ipairs(popupScroll:GetChildren()) do
+            if child:IsA("TextButton") then child:Destroy() end
+        end
         for index, zoneName in ipairs(zoneList) do
-            local isSelected = (zoneName == "None") and (next(selectedZones) == nil)
+            local isSelected = (zoneName == "None" and next(selectedZones) == nil)
                              or (selectedZones[zoneName] == true)
             local item = Instance.new("TextButton")
             item.Size = UDim2.new(1, -6, 0, 27)
@@ -4027,20 +4070,22 @@ local function loadSniperPanel()
                     end
                 end
                 updateZoneDisplay()
-                -- Update appearance in-place (JANGAN destroy button yang lagi firing)
                 updateAllZoneItems()
-                if rPopupVisible then refreshRarityPopup() end
 
-                -- Fix race: pakai token unik
+                -- 🚀 FAST: defer refresh rarity (non-blocking)
+                if rPopupVisible and refreshRarityPopup then
+                    task.defer(refreshRarityPopup)
+                end
+
+                -- Fix race: token unik
                 local myToken = os.clock() + ZONE_PROCESS_WAIT
                 SNIPE.zoneProcessingUntil = myToken
                 if DEBUG then
-                    print(string.format("[ZONE] ⏱️ '%s' toggled | tunggu %.1fs untuk scan", tostring(zoneName), ZONE_PROCESS_WAIT))
+                    print(string.format("[ZONE] ⏱️ '%s' toggled | tunggu %.1fs", tostring(zoneName), ZONE_PROCESS_WAIT))
                 end
 
                 task.spawn(function()
                     task.wait(ZONE_PROCESS_WAIT)
-                    -- Kalau ada klik baru sesudah ini, abaikan (cegah race)
                     if SNIPE.zoneProcessingUntil ~= myToken then return end
                     SNIPE.zoneProcessingUntil = 0
                     lastScan = 0
@@ -4050,6 +4095,7 @@ local function loadSniperPanel()
             end)
         end
     end
+
     dropBox.MouseButton1Click:Connect(function()
         if not zPopupVisible then
             closePopups()
@@ -4130,7 +4176,18 @@ local function loadSniperPanel()
         rBox.Text = (count == 0) and "Pilih Rarity" or (tostring(count) .. " Rarity dipilih")
     end
 
-    function refreshRarityPopup()
+    -- Nil-safe style helper
+    local function applyRarityStyle(btn, rar)
+        if not btn or not rar then return end
+        local isSelected = SNIPE.rarities[rar] == true
+        btn.Text = (isSelected and "✓  " or "    ") .. tostring(rar)
+        btn.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
+        btn.BackgroundTransparency = isSelected and 0 or 1
+        btn.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
+    end
+
+    -- EXPLICIT assign ke forward-declared local (bukan `function refreshRarityPopup()`)
+    refreshRarityPopup = function()
         local available = getAvailableRarities()
         updateRarityDisplay()
 
@@ -4142,24 +4199,23 @@ local function loadSniperPanel()
                 item.AutoButtonColor = false; item.LayoutOrder = index; item.ZIndex = 102; item.Parent = rScroll
                 Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
                 Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
+                item:SetAttribute("RarityName", rar)
+                table.insert(cachedRarityButtons, item)
+
                 item.MouseButton1Click:Connect(function()
+                    -- 🚀 Toggle + update in-place (NOL destroy)
                     SNIPE.rarities[rar] = not SNIPE.rarities[rar] or nil
                     updateRarityDisplay()
                     for _, btn in ipairs(cachedRarityButtons) do
-                        local r = btn:GetAttribute("RarityName")
-                        local sel = SNIPE.rarities[r] == true
-                        btn.Text = (sel and "✓  " or "    ") .. r
-                        btn.BackgroundColor3 = sel and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
-                        btn.BackgroundTransparency = sel and 0 or 1
-                        btn.TextColor3 = sel and Color3.fromRGB(28, 28, 34) or Colors.Text
+                        applyRarityStyle(btn, btn:GetAttribute("RarityName"))
                     end
-                    -- INSTANT scan (rarity tidak perlu tunggu 2-3s)
-                    lastScan = 0
-                    forceScan(0)
-                    if DEBUG then print(string.format("[RARITY] ⚡ %s di-toggle → scan instan", rar)) end
+                    -- 🚀 Defer scan (non-blocking click)
+                    task.defer(function()
+                        lastScan = 0
+                        forceScan(0)
+                    end)
+                    if DEBUG then print(string.format("[RARITY] ⚡ %s di-toggle → scan instan", tostring(rar))) end
                 end)
-                item:SetAttribute("RarityName", rar)
-                table.insert(cachedRarityButtons, item)
             end
         end
 
@@ -4167,18 +4223,21 @@ local function loadSniperPanel()
             local rar = btn:GetAttribute("RarityName")
             local isVisible = available[rar] == true
             btn.Visible = isVisible
-            if isVisible then
-                local isSelected = SNIPE.rarities[rar] == true
-                btn.Text = (isSelected and "✓  " or "    ") .. rar
-                btn.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
-                btn.BackgroundTransparency = isSelected and 0 or 1
-                btn.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
-            end
+            if isVisible then applyRarityStyle(btn, rar) end
         end
     end
 
     rBox.MouseButton1Click:Connect(function()
-        if not rPopupVisible then closePopups(); rPopupVisible = true; refreshRarityPopup(); rPopup.Visible = true; rPopup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10); makePopupFollow(rBox, rPopup) else closePopups() end
+        if not rPopupVisible then
+            closePopups()
+            rPopupVisible = true
+            refreshRarityPopup()
+            rPopup.Visible = true
+            rPopup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10)
+            makePopupFollow(rBox, rPopup)
+        else
+            closePopups()
+        end
     end)
     updateRarityDisplay()
 
@@ -4260,10 +4319,10 @@ local function loadSniperPanel()
     barBg.Parent = sliderRow
     Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
 
-    local SLIDER_MIN, SLIDER_MAX = 2.0, 5.0
+    -- 🔥 Range: 1.0s (cepat) → 5.0s (lambat)
+    local SLIDER_MIN, SLIDER_MAX = 1.0, 5.0
     local barFill = Instance.new("Frame")
-    local initPct = (EGG_DELAY - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN)
-    initPct = math.clamp(initPct, 0, 1)
+    local initPct = math.clamp((EGG_DELAY - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN), 0, 1)
     barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
     barFill.BorderSizePixel = 0; barFill.Parent = barBg
     Instance.new("UICorner", barFill).CornerRadius = UDim.new(0, 4)
@@ -4275,35 +4334,58 @@ local function loadSniperPanel()
     knob.Parent = barBg
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
-    local dragging = false
-    knob.MouseButton1Down:Connect(function() dragging = true end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
+    local function applyFromX(mouseX)
+        if not barBg.Parent then return end
+        local barAbsX = barBg.AbsolutePosition.X
+        local barWidth = barBg.AbsoluteSize.X
+        if barWidth <= 0 then return end
+        local pct = math.clamp((mouseX - barAbsX) / barWidth, 0, 1)
+
+        knob.Position = UDim2.new(pct, 0, 0.5, 0)
+        barFill.Size = UDim2.new(pct, 0, 1, 0)
+
+        local newDelay = SLIDER_MIN + (SLIDER_MAX - SLIDER_MIN) * pct
+        newDelay = math.floor(newDelay * 10 + 0.5) / 10
+
+        -- 🔥 UPDATE EGG_DELAY → firing loop langsung ngaruh
+        EGG_DELAY = newDelay
+        speedText.Text = string.format("Jeda: %.1fs", newDelay)
+
+        if newDelay < 2.0 then
+            barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
+            speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
+        else
+            barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
+            speedText.TextColor3 = Colors.SubText
         end
+    end
+
+    -- Apply warna awal sesuai EGG_DELAY saat ini
+    if EGG_DELAY < 2.0 then
+        barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
+        speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
+    end
+
+    -- Daftar ke module-level state (listener global udah ada)
+    sliderDragState.applyFn = applyFromX
+
+    knob.MouseButton1Down:Connect(function()
+        sliderDragState.active = true
+        applyFromX(UserInputService:GetMouseLocation().X)
     end)
-    RunService.RenderStepped:Connect(function()
-        if dragging then
-            local mouseX = UserInputService:GetMouseLocation().X
-            local barAbsX = barBg.AbsolutePosition.X
-            local barWidth = barBg.AbsoluteSize.X
-            local pct = math.clamp((mouseX - barAbsX) / barWidth, 0, 1)
 
-            knob.Position = UDim2.new(pct, 0, 0.5, 0)
-            barFill.Size = UDim2.new(pct, 0, 1, 0)
-
-            local newDelay = SLIDER_MIN + (SLIDER_MAX - SLIDER_MIN) * pct
-            newDelay = math.floor(newDelay * 10 + 0.5) / 10
-
-            EGG_DELAY = newDelay
-            speedText.Text = string.format("Jeda: %.1fs", newDelay)
+    barBg.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            sliderDragState.active = true
+            applyFromX(UserInputService:GetMouseLocation().X)
         end
     end)
 
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v38 — HardSpawn 2.5s delay | Scan repeat 1s | ShotFx fast | Fast+Instant UI")
+print("[SNIPE] ✅ v39 — HardSpawn 2.5s | Scan repeat 1s | ShotFx fast | Zone+Rarity fast instant | Slider 1.0-5.0s LIVE")
 
 end -- InstallSnipe
 InstallSnipe()
