@@ -4516,7 +4516,7 @@ task.spawn(function()
         local function updateDisplay()
             local count = 0
             for _, isSelected in pairs(selected) do if isSelected then count = count + 1 end end
-            dropBox.Text = (count == 0) and "Pilih " .. title or (tostring(count) .. " dipilih")
+            dropBox.Text = (count == 0) and "Select " .. title or (tostring(count) .. " selected")
         end
 
         local function refreshPopup()
@@ -4556,7 +4556,7 @@ task.spawn(function()
                 local emptyLabel = Instance.new("TextLabel")
                 emptyLabel.Size = UDim2.new(1, -6, 0, 24)
                 emptyLabel.BackgroundTransparency = 1
-                emptyLabel.Text = "Belum ada pilihan"
+                emptyLabel.Text = "No options yet"
                 emptyLabel.TextColor3 = Colors.SubText
                 emptyLabel.Font = Enum.Font.Gotham
                 emptyLabel.TextSize = 9
@@ -4699,27 +4699,27 @@ task.spawn(function()
 
         createUiOnlySectionLabel("Economy", nextOrder())
         createUiOnlySectionLabel("Auto Buy Weapon", nextOrder())
-        createSelectZoneStyleDropdown("Weapon List", "Pilih satu atau beberapa weapon", nextOrder(), "autoBuyWeapon", WEAPON_OPTIONS, eco.weapons)
-        createMinimumTextCard("Minimum", "Wajib diisi sebelum ON", nextOrder(), "buyWeaponMin")
-        createUiOnlyToggle("Auto Buy Weapon List", "Aktifkan untuk mulai beli weapon", nextOrder(), "autoBuyWeaponList")
+        createSelectZoneStyleDropdown("Weapon List", "Select one or more weapons", nextOrder(), "autoBuyWeapon", WEAPON_OPTIONS, eco.weapons)
+        createMinimumTextCard("Minimum", "Required before turning ON", nextOrder(), "buyWeaponMin")
+        createUiOnlyToggle("Auto Buy Weapon List", "Turn on to start buying weapons", nextOrder(), "autoBuyWeaponList")
 
         createUiOnlySectionLabel("Auto Buy Training", nextOrder())
-        createUiOnlyToggle("Auto Buy Training", "Hook terpisah - aksi game belum diisi", nextOrder(), "autoBuyTraining")
-        createMinimumTextCard("Minimum Harga", "Ketik minimum harga", nextOrder(), "autoBuyTrainingMin")
+        createUiOnlyToggle("Auto Buy Training", "Separate hook - game action not set yet", nextOrder(), "autoBuyTraining")
+        createMinimumTextCard("Minimum Price", "Type the minimum price", nextOrder(), "autoBuyTrainingMin")
 
         createUiOnlySectionLabel("Auto Upgrade Base", nextOrder())
-        createUiOnlyToggle("Auto Upgrade Base", "Hook terpisah - aksi game belum diisi", nextOrder(), "autoUpgradeBase")
-        createMinimumTextCard("Minimum Harga", "Ketik minimum harga", nextOrder(), "autoUpgradeBaseMin")
+        createUiOnlyToggle("Auto Upgrade Base", "Separate hook - game action not set yet", nextOrder(), "autoUpgradeBase")
+        createMinimumTextCard("Minimum Price", "Type the minimum price", nextOrder(), "autoUpgradeBaseMin")
 
         createUiOnlySectionLabel("Auto Train X2 Boost", nextOrder())
-        createUiOnlyToggle("Auto Train X2 Boost", "TP ke Dummy + Auto Fire AfkBoost", nextOrder(), "autoTrainX2Boost")
+        createUiOnlyToggle("Auto Train X2 Boost", "TP to Dummy + Auto Fire AfkBoost", nextOrder(), "autoTrainX2Boost")
         
         -- ===== BAGIAN AUTO EQUIP & SELL =====
         createUiOnlySectionLabel("Auto Equip Best Pet", nextOrder())
-        createUiOnlyToggle("Auto Equip Best Pet", "Otomatis equip pet terbaik", nextOrder(), "autoEquipBestPet")
+        createUiOnlyToggle("Auto Equip Best Pet", "Automatically equip the best pet", nextOrder(), "autoEquipBestPet")
         
         createUiOnlySectionLabel("Auto Sell All", nextOrder())
-        createUiOnlyToggle("Auto Sell All", "Otomatis jual semua pet", nextOrder(), "autoSellAll")
+        createUiOnlyToggle("Auto Sell All", "Automatically sell all pets", nextOrder(), "autoSellAll")
     end
 
     createSidebarButton("Economy", 2, "112245774650566", loadEconomyPanel)
