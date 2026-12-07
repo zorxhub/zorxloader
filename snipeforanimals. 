@@ -3538,7 +3538,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v42 (HARDSPAWN/HARDWATCH/FILTER FIX TOTAL)
+-- AUTO SNIPE v44 (AUTO-SPAM SCAN - GAK PERLU KLIK MANUAL)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3549,12 +3549,13 @@ local UserInputService = game:GetService("UserInputService")
 
 selectedZones = selectedZones or {}
 
--- ===== PENGATURAN (UI TETAP) =====
+-- ===== PENGATURAN =====
 local DEBUG              = true
 local FX_DELAY           = 0.01    
-local EGG_DELAY          = 0.15    -- Jeda antar tembakan (Tetap cepat)
+local EGG_DELAY          = 0.15    
 local STALE_AFTER        = 25.0    
-local WATCH_INTERVAL     = 0.5     -- Scan tarik data tiap 0.5s
+local WATCH_INTERVAL     = 0.1     -- ⚡ AUTO-SPAM SCAN (Sama kayak diklik berulang!)
+local CLICK_COOLDOWN     = 0.2     
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3652,21 +3653,15 @@ for zoneId, zone in pairs(ZONE_DATA) do
     end
 end
 
--- ============================================================
--- 🛠️ FIX FILTER: PENGUATAN PENCARIAN NAMA HEWAN
--- ============================================================
 local function getAnimalInfo(name, directRarity, directZone)
     local foundRar = nil
     local foundZone = nil
 
-    -- 1. Coba cari berdasarkan Nama
     if name and type(name) == "string" and name ~= "" and name ~= "Unknown" then
         local cName = cleanName(name)
         if cName ~= "" then
             foundRar = ANIMAL_RARITY_MAP[cName]
             foundZone = ANIMAL_ZONE_MAP[cName]
-
-            -- Kalau ga ketemu, coba Fuzzy Match
             if not foundRar then
                 local bestKey
                 for k in pairs(ANIMAL_RARITY_MAP) do
@@ -3680,24 +3675,16 @@ local function getAnimalInfo(name, directRarity, directZone)
         end
     end
 
-    -- 2. Kalau Rarity dari Nama ga dapet, pakai directRarity dari server
-    if not foundRar and directRarity then
-        foundRar = normalizeRarity(directRarity)
-    end
-
-    -- 3. Kalau Zona dari Nama ga dapet, pakai directZone dari server
-    if not foundZone and directZone then
-        foundZone = tonumber(directZone) or directZone
-    end
+    if not foundRar and directRarity then foundRar = normalizeRarity(directRarity) end
+    if not foundZone and directZone then foundZone = tonumber(directZone) or directZone end
 
     return foundRar or "Unknown", foundZone
 end
 
--- Cek Filter Rarity (Diperkuat handle string/number)
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
-    if count == 0 then return true end -- Kosong = tembak semua
+    if count == 0 then return true end
     
     local rarStr = string.lower(tostring(rar or "Unknown"))
     for selRar, isOn in pairs(SNIPE.rarities) do
@@ -3706,13 +3693,11 @@ local function isRaritySelected(rar)
     return false
 end
 
--- Cek Filter Zona (Diperkuat handle string/number)
 local function isZoneSelected(zoneId)
     local hasZones = false
     for _, isSel in pairs(selectedZones) do if isSel then hasZones = true; break end end
-    if not hasZones then return true end -- Kosong = tembak semua
-    
-    if zoneId == nil then return true end -- Unknown zone = loloskan
+    if not hasZones then return true end
+    if zoneId == nil then return true end
     
     local zIdStr = tostring(zoneId)
     local zoneName = ZONE_DATA[tonumber(zIdStr)] and ZONE_DATA[tonumber(zIdStr)].name
@@ -3742,17 +3727,9 @@ task.spawn(function()
                     task.wait(FX_DELAY)
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     lastShot[target.id] = os.clock()
-
-                    if DEBUG then
-                        print(string.format("[SNIPE] 🔫 Tembak %s (Rarity: %s | Zona: %s)", tostring(target.name), tostring(target.rarity), tostring(target.zoneId)))
-                    end
                     task.wait(EGG_DELAY)
                 else
                     task.wait(0.1)
-                end
-            else
-                if DEBUG then
-                    print(string.format("[SKIP] ❌ %s | Rarity: %s | Zona: %s (Gak lolos filter)", tostring(target.name), tostring(target.rarity), tostring(target.zoneId)))
                 end
             end
         else
@@ -3768,7 +3745,6 @@ local function queueAnimal(id, name, directRarity, directZone)
 
     local rar, zoneId = getAnimalInfo(name, directRarity, directZone)
 
-    -- Cek filter sebelum masuk antrean
     if not isRaritySelected(rar) then return end
     if not isZoneSelected(zoneId) then return end
 
@@ -3782,17 +3758,14 @@ local function queueAnimal(id, name, directRarity, directZone)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
     end)
-
-    if DEBUG then print(string.format("[QUEUE] ✅ Masuk: %s (Rarity: %s)", tostring(name), tostring(rar))) end
 end
 
 -- ============================================================
--- 🛠️ FIX HARDPAWN: EKSTRAKSI DATA SERVER
+-- LISTENER SPAWN
 -- ============================================================
 local function extractAnimals(v, depth)
     if type(v) ~= "table" or depth > 4 then return end
     
-    -- Paksa semua data jadi string/number yang bener
     local id = v.Id or v.id or v.ID or v[1]
     local name = v.Name or v.name or v.AnimalName or v.animalName or v[2]
     local rarity = v.Rarity or v.rarity or v.RarityName or v[3]
@@ -3803,7 +3776,6 @@ local function extractAnimals(v, depth)
         return
     end
     
-    -- Rekursif kalau isinya tabel bersarang (kadang server ngirim pakai array)
     for _, child in pairs(v) do 
         if type(child) == "table" then
             extractAnimals(child, depth + 1) 
@@ -3828,24 +3800,25 @@ local function connectSpawn()
 end
 
 -- ============================================================
--- 🛠️ FIX HARDWATCH (SCAN): TARIK DATA DARI SERVER
+-- FORCE SCAN (AUTO-SPAM)
 -- ============================================================
 local lastScan = 0
-local function forceScan()
+local function forceScan(isClick)
     if not SNIPE.active then return end
-    if os.clock() - lastScan < WATCH_INTERVAL then return end
+    
+    local cooldown = isClick and CLICK_COOLDOWN or WATCH_INTERVAL
+    
+    if os.clock() - lastScan < cooldown then return end
     lastScan = os.clock()
 
     task.spawn(function()
         local RM = getRemotes()
         if not RM then return end
         
-        -- Pastiin listener gak putus
         if SNIPE.connectedSpawn ~= RM.spawn or (SNIPE.spawnConn and not SNIPE.spawnConn.Connected) then
             connectSpawn()
         end
         
-        -- Tembak Watch buat minta data
         pcall(function() RM.watch:FireServer(buildZoneArray()) end)
     end)
 end
@@ -3879,11 +3852,9 @@ local function startSnipe()
     SNIPE.active = true
     lastScan = 0
     connectSpawn()
-    
-    -- Tarik data pertama secara instan
     forceScan()
 
-    -- Loop tarik data (repeat)
+    -- 🔥 LOOP AUTO-SPAM: Tarik data tiap 0.1 detik!
     SNIPE.watchLoop = task.spawn(function()
         while SNIPE.active do
             forceScan()
@@ -3894,7 +3865,7 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI (TIDAK DIUBAH SAMA SEKALI)
+-- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -3973,7 +3944,7 @@ local function loadSniperPanel()
                 if zoneName == "None" then table.clear(selectedZones) else selectedZones[zoneName] = not selectedZones[zoneName] or nil end
                 updateZoneDisplay(); refreshZonePopup()
                 if rPopupVisible then refreshRarityPopup() end
-                lastScan = 0; forceScan() -- LANGSUNG SCAN
+                forceScan(true) 
             end)
         end
     end
@@ -4051,7 +4022,7 @@ local function loadSniperPanel()
                         btn.BackgroundTransparency = sel and 0 or 1
                         btn.TextColor3 = sel and Color3.fromRGB(28, 28, 34) or Colors.Text
                     end
-                    lastScan = 0; forceScan() -- LANGSUNG SCAN
+                    forceScan(true) 
                 end)
                 item:SetAttribute("RarityName", rar)
                 table.insert(cachedRarityButtons, item)
@@ -4091,7 +4062,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Hardwatch Scan"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Auto-Spam Watch (Gacor)"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.Parent = card
 
@@ -4116,7 +4087,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v42 — HardSpawn/HardWatch/Filter FIX TOTAL")
+print("[SNIPE] ✅ v44 — Auto-Spam Watch (Gacor)")
 
 end
 InstallSnipe()
