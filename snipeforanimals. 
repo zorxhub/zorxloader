@@ -8675,8 +8675,8 @@ end -- InstallSnipe
 InstallSnipe()
 
 --============================================================
--- TAB "Economy" - PASANG PALING BAWAH SCRIPT
--- (tempel SETELAH baris createSidebarButton("Sniper", ...))
+-- TAB "Economy" - ATTACH AT THE VERY BOTTOM OF THE SCRIPT
+-- (paste AFTER the createSidebarButton("Sniper", ...) line)
 --============================================================
 task.spawn(function()
     local WEAPON_OPTIONS = {
@@ -8894,7 +8894,7 @@ task.spawn(function()
                 local emptyLabel = Instance.new("TextLabel")
                 emptyLabel.Size = UDim2.new(1, -6, 0, 24)
                 emptyLabel.BackgroundTransparency = 1
-                emptyLabel.Text = "No options yet"
+                emptyLabel.Text = "No options available"
                 emptyLabel.TextColor3 = Colors.SubText
                 emptyLabel.Font = Enum.Font.Gotham
                 emptyLabel.TextSize = 9
@@ -9042,20 +9042,20 @@ task.spawn(function()
         createUiOnlyToggle("Auto Buy Weapon List", "Enable to start buying weapons", nextOrder(), "autoBuyWeaponList")
 
         createUiOnlySectionLabel("Auto Buy Training", nextOrder())
-        createUiOnlyToggle("Auto Buy Training", "Separate hook - game action not yet filled", nextOrder(), "autoBuyTraining")
+        createUiOnlyToggle("Auto Buy Training", "Separate hook - game action not implemented yet", nextOrder(), "autoBuyTraining")
         createMinimumTextCard("Minimum Price", "Type minimum price", nextOrder(), "autoBuyTrainingMin")
 
         createUiOnlySectionLabel("Auto Upgrade Base", nextOrder())
-        createUiOnlyToggle("Auto Upgrade Base", "Separate hook - game action not yet filled", nextOrder(), "autoUpgradeBase")
+        createUiOnlyToggle("Auto Upgrade Base", "Separate hook - game action not implemented yet", nextOrder(), "autoUpgradeBase")
         createMinimumTextCard("Minimum Price", "Type minimum price", nextOrder(), "autoUpgradeBaseMin")
 
         createUiOnlySectionLabel("Auto Train X2 Boost", nextOrder())
         createUiOnlyToggle("Auto Train X2 Boost", "TP to Dummy + Auto Fire AfkBoost", nextOrder(), "autoTrainX2Boost")
-
-        -- ===== AUTO EQUIP =====
+        
+        -- ===== AUTO EQUIP & SELL SECTION =====
         createUiOnlySectionLabel("Auto Equip Best Pet", nextOrder())
-        createUiOnlyToggle("Auto Equip Best Pet", "Automatically equip best pet", nextOrder(), "autoEquipBestPet")
-
+        createUiOnlyToggle("Auto Equip Best Pet", "Automatically equip the best pet", nextOrder(), "autoEquipBestPet")
+        
         createUiOnlySectionLabel("Auto Sell All", nextOrder())
         createUiOnlyToggle("Auto Sell All", "Automatically sell all pets", nextOrder(), "autoSellAll")
     end
@@ -9064,7 +9064,7 @@ task.spawn(function()
 end)
 
 --============================================================
--- IMPLEMENTATION HOOK
+-- IMPLEMENTATION HOOKS
 --============================================================
 task.spawn(function()
     local Players   = game:GetService("Players")
@@ -9124,7 +9124,8 @@ task.spawn(function()
     local afkUpgradeRemote  = remotes and remotes:WaitForChild("AfkUpgrade", 10)
     local farmUpgradeRemote = remotes and remotes:WaitForChild("FarmUpgrade", 10)
     local afkBoostRemote    = remotes and remotes:WaitForChild("AfkBoost", 10)
-
+    
+    -- REMOTE FOR EQUIP & SELL
     local eggActionRemote   = remotes and remotes:WaitForChild("EggAction", 10)
 
     local WEAPON_ORDER = {
@@ -9154,12 +9155,12 @@ task.spawn(function()
     FeatureHooks.buyWeaponMin          = FeatureHooks.buyWeaponMin          or {}
     FeatureHooks.autoBuyTrainingMin    = FeatureHooks.autoBuyTrainingMin    or {}
     FeatureHooks.autoUpgradeBaseMin    = FeatureHooks.autoUpgradeBaseMin    or {}
-
+    
     FeatureHooks.autoEquipBestPet      = FeatureHooks.autoEquipBestPet      or {}
     FeatureHooks.autoSellAll           = FeatureHooks.autoSellAll           or {}
 
     -- ============================================================
-    -- AUTO BUY WEAPON LIST (TP + SHOOT 5x TOGETHER -> 3 SECONDS -> BACK)
+    -- AUTO BUY WEAPON LIST (TP + FIRE 5x TOGETHER -> 3 SECONDS -> RETURN)
     -- ============================================================
     local autoBuyWeaponListEnabled = false
     local isProcessing = false
@@ -9167,7 +9168,7 @@ task.spawn(function()
     FeatureHooks.autoBuyWeaponList.on = function()
         autoBuyWeaponListEnabled = true
     end
-
+    
     FeatureHooks.autoBuyWeaponList.off = function()
         autoBuyWeaponListEnabled = false
     end
@@ -9178,7 +9179,7 @@ task.spawn(function()
                 if eco.buyWeaponMin and eco.buyWeaponMin > 0 then
                     local minPrice = tonumber(eco.buyWeaponMin) or 0
                     local money = scanMoneyOnly()
-
+                    
                     if money > 0 and money >= minPrice then
                         local toBuy = {}
                         for name, isSel in pairs(eco.weapons) do
@@ -9190,37 +9191,37 @@ task.spawn(function()
 
                         if #toBuy > 0 then
                             isProcessing = true
-
+                            
                             local char = plr.Character
                             local hrp = char and char:FindFirstChild("HumanoidRootPart")
                             local oldCFrame = hrp and hrp.CFrame
 
                             if hrp then
-                                print("[Economy] Enough money! TP to Shop & Shoot Remote 5x...")
+                                print("[Economy] Enough money! TP to Shop & Fire Remote 5x...")
                                 hrp.CFrame = CFrame.new(-63.68, 4.00, -8.41)
                             end
-
+                            
                             for _, w in ipairs(toBuy) do
                                 if not autoBuyWeaponListEnabled then break end
                                 for i = 1, 5 do
                                     pcall(function()
                                         gunShopBuyRemote:FireServer(w.id)
                                     end)
-                                    print(("[Economy] -> Shooting: %s (x%d)"):format(w.name, i))
+                                    print(("[Economy] -> Firing: %s (x%d)"):format(w.name, i))
                                     task.wait(0.1)
                                 end
                             end
-
+                            
                             print("[Economy] Waiting 3 seconds at the shop...")
                             task.wait(3)
-
+                            
                             autoBuyWeaponListEnabled = false
                             uiOnlyToggles.autoBuyWeaponList = false
-                            print("[Economy] Purchase complete. Auto Buy automatically OFF.")
-
+                            print("[Economy] Purchase completed. Auto Buy automatically OFF.")
+                            
                             if hrp and oldCFrame and plr.Character then
                                 hrp.CFrame = oldCFrame
-                                print("[Economy] Returned to AFK.")
+                                print("[Economy] Returning to AFK.")
                             end
 
                             isProcessing = false
@@ -9328,7 +9329,7 @@ task.spawn(function()
 
     local function doTpToDummy()
         local ok = false
-        for _ = 1, 60 do
+        for _ = 1, 60 do 
             if not autoTrainX2Enabled then return end
             local pos = findDummyPos()
             if pos then
@@ -9340,7 +9341,7 @@ task.spawn(function()
                     hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
                     if (hrp.Position - target).Magnitude < 5 then
                         ok = true
-                        print("[AutoTrainX2] Successfully TP to Dummy!")
+                        print("[AutoTrainX2] Success TP to Dummy!")
                         break
                     end
                 end
@@ -9348,7 +9349,7 @@ task.spawn(function()
             task.wait(0.5)
         end
         if not ok then
-            warn("[AutoTrainX2] Failed to TP. Make sure you sit at the AFK Station first.")
+            warn("[AutoTrainX2] Failed to TP. Make sure you are sitting in the AFK Station first.")
         end
     end
 
