@@ -4331,34 +4331,42 @@ local function loadSniperPanel()
 end
 
 task.spawn(function()
-    -- FIX UNTUK SNIPER
+    -- FIX SNIPER
     local sniperBtn = createSidebarButton("Sniper", 1, "116283929226535", loadSniperPanel)
     local ic = sniperBtn and sniperBtn:FindFirstChild("Icon")
     if ic then
-        local iconSize = 16   -- DIUBAH DARI 24 JADI 16 (biar kecil & pas)
-        sniperBtn.Size = UDim2.new(1, 0, 0, math.max(22, iconSize + 4)) -- Tinggi tombol jadi 20-22
+        local iconSize = 20   -- Ukuran pas biar sama kaya icon About
+        local paddingLeft = 10 -- Jarak dari kiri
+        local textGap = 12     -- Jarak antara icon ke teks
+        
+        sniperBtn.Size = UDim2.new(1, 0, 0, 26) -- Tinggi standar
         ic.Size = UDim2.new(0, iconSize, 0, iconSize)
-        ic.Position = UDim2.new(0, 8, 0.5, -math.floor(iconSize / 2))
+        ic.Position = UDim2.new(0, paddingLeft, 0.5, -math.floor(iconSize / 2))
+        
         local lbl = sniperBtn:FindFirstChild("Label")
         if lbl then
-            lbl.Position = UDim2.new(0, iconSize + 14, 0, 0)
-            lbl.Size = UDim2.new(1, -(iconSize + 14), 1, 0)
+            lbl.Position = UDim2.new(0, paddingLeft + iconSize + textGap, 0, 0)
+            lbl.Size = UDim2.new(1, -(paddingLeft + iconSize + textGap), 1, 0)
         end
     end
 
-    -- FIX UNTUK ECONOMY (biar sama kaya Sniper)
+    -- FIX ECONOMY (Biar sejajar sama Sniper)
     local econBtn = SidebarButtonContainer and SidebarButtonContainer:FindFirstChild("Economy")
     if econBtn then
         local econIc = econBtn:FindFirstChild("Icon")
         if econIc then
-            local iconSize = 16
-            econBtn.Size = UDim2.new(1, 0, 0, math.max(22, iconSize + 4))
+            local iconSize = 20
+            local paddingLeft = 10
+            local textGap = 12
+            
+            econBtn.Size = UDim2.new(1, 0, 0, 26)
             econIc.Size = UDim2.new(0, iconSize, 0, iconSize)
-            econIc.Position = UDim2.new(0, 8, 0.5, -math.floor(iconSize / 2))
+            econIc.Position = UDim2.new(0, paddingLeft, 0.5, -math.floor(iconSize / 2))
+            
             local lbl = econBtn:FindFirstChild("Label")
             if lbl then
-                lbl.Position = UDim2.new(0, iconSize + 14, 0, 0)
-                lbl.Size = UDim2.new(1, -(iconSize + 14), 1, 0)
+                lbl.Position = UDim2.new(0, paddingLeft + iconSize + textGap, 0, 0)
+                lbl.Size = UDim2.new(1, -(paddingLeft + iconSize + textGap), 1, 0)
             end
         end
     end
