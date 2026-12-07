@@ -3175,39 +3175,7 @@ local function createUiOnlyDropdown(title, description, order, stateKey, options
     updateDisplay()
 end
 
--- ============================================================
--- PANEL MISC (SEMUA KOMPONEN UI-ONLY)
--- ============================================================
-local function loadMiscPanel()
-    clearContent()
-    local order = 1
-    createUiOnlySectionLabel("Misc", order); order += 1
-
-    -- Setiap baris mempunyai key/ID card dan hook ON/OFF masing-masing.
-    local miscItems = {
-        {"Auto Buy Weapon", "autoBuyWeapon", "toggle"},
-        {"Auto Upgrade Base", "autoUpgradeBase", "toggle"},
-        {"Auto Buy Training", "autoBuyTraining", "toggle"},
-        {"Auto Train X2 Boost", "autoTrainX2Boost", "toggle"},
-        {"Auto Equip Best Pet", "autoEquipBestPet", "toggle"},
-        {"Auto Sell All", "autoSellAll", "toggle"},
-        -- [ID CARD: selectedPetsToSell] SELECT -> FeatureHooks.selectedPetsToSell.select
-        {"Select Pet To Sell", "selectedPetsToSell", "multi"},
-    }
-    for _, item in ipairs(miscItems) do
-        createUiOnlySectionLabel(item[1], order); order += 1
-        if item[3] == "multi" then
-            createUiOnlyDropdown(item[1], "Bisa pilih lebih dari satu", order, item[2], {}, true)
-        else
-            -- [ID CARD: <item[2]>] ON/OFF -> FeatureHooks.<item[2]>.on / .off
-            createUiOnlyToggle(item[1], "Hook terpisah - aksi game belum diisi", order, item[2])
-        end
-        order += 1
-    end
-end
-
 createSidebarButton("About", 1, "135090089738327", loadAboutPanel)
-createSidebarButton("Misc", 3, "112245774650566", loadMiscPanel)
 
 local sideDivider = Instance.new("Frame")
 sideDivider.Size = UDim2.new(1, 0, 0, 1)
@@ -4367,3 +4335,706 @@ print("[SNIPE] v43 - Fast Queue + Instant Shoot | Anti Miss")
 
 end -- InstallSnipe
 InstallSnipe()
+
+--============================================================
+-- TAB "Economy" - PASANG PALING BAWAH SCRIPT
+-- (tempel SETELAH baris createSidebarButton("Sniper", ...))
+--============================================================
+task.spawn(function()
+    local WEAPON_OPTIONS = {
+        "Sidekick", "Bandit Six", "Thumper", "Prairie Lever", "Talon",
+        "Bushwhacker", "Ridgeback", "Longhorn", "Riptide", "Glacier",
+        "Stromcaller", "Venomfang", "Hexblade", "Overdrive", "Magma Core",
+        "Sunspear", "Phoenix", "Dragonbone", "Void Reaper", "Celestial Eclipse",
+        "Abductor"
+    }
+
+    if not (clearContent and createSidebarButton and createUiOnlySectionLabel
+        and createUiOnlyToggle and createUiOnlyDropdown
+        and SidebarButtonContainer and sidebarButtons
+        and uiOnlyToggles and uiOnlySelections
+        and Scroll and PopupLayer and Colors and ThemeColors and ActiveTheme
+        and RunService and callFeatureHook) then
+        warn("[Economy] Helper hub tidak ditemukan.")
+        return
+    end
+
+    for _, tabName in ipairs({ "Economy", "ZorxMISC" }) do
+        local oldTab = SidebarButtonContainer:FindFirstChild(tabName)
+        if oldTab then
+            for i = #sidebarButtons, 1, -1 do
+                if sidebarButtons[i] == oldTab then table.remove(sidebarButtons, i) end
+            end
+            oldTab:Destroy()
+        end
+    end
+
+    local eco = _G.ZorxEconomy
+    if type(eco) ~= "table" then
+        eco = {}
+        _G.ZorxEconomy = eco
+    end
+    eco.weapons = eco.weapons or {}
+
+    local function ensureHook(key, default)
+        if FeatureHooks and FeatureHooks[key] == nil then FeatureHooks[key] = default end
+    end
+    for _, key in ipairs({
+        "autoBuyTraining", "autoUpgradeBase",
+        "autoTrainX2Boost", "autoEquipBestPet", "autoSellAll",
+        "autoBuyWeaponList"
+    }) do
+        if uiOnlyToggles[key] == nil then uiOnlyToggles[key] = false end
+        ensureHook(key, { on = nil, off = nil })
+    end
+    ensureHook("autoBuyWeapon", { on = nil, off = nil, select = nil })
+    ensureHook("buyWeaponMin", { input = nil })
+    ensureHook("autoBuyTrainingMin", { input = nil })
+    ensureHook("autoUpgradeBaseMin", { input = nil })
+    uiOnlySelections.selectedPetsToSell = uiOnlySelections.selectedPetsToSell or {}
+    ensureHook("selectedPetsToSell", { select = nil })
+
+    local popupsToClean = {}
+
+    local function parseMoneyStr(text)
+        if not text then return 0 end
+        text = string.lower(tostring(text)):gsub("%s+", "")
+        if text == "" then return 0 end
+        local num = tonumber(text:match("([%d%.]+)"))
+        if not num then return 0 end
+        if text:find("k")  then return num * 1e3
+        elseif text:find("m")  then return num * 1e6
+        elseif text:find("b")  then return num * 1e9
+        elseif text:find("t")  then return num * 1e12
+        elseif text:find("qa") then return num * 1e15
+        elseif text:find("qi") then return num * 1e18
+        elseif text:find("sx") then return num * 1e21
+        else return num end
+    end
+
+    local function formatShortStr(n)
+        if not n or n == 0 then return "0" end
+        if n >= 1e18 then return string.format("%.2fQi", n / 1e18)
+        elseif n >= 1e15 then return string.format("%.2fQa", n / 1e15)
+        elseif n >= 1e12 then return string.format("%.2fT",  n / 1e12)
+        elseif n >= 1e9  then return string.format("%.2fB",  n / 1e9)
+        elseif n >= 1e6  then return string.format("%.2fM",  n / 1e6)
+        elseif n >= 1e3  then return string.format("%.2fK",  n / 1e3)
+        else return tostring(math.floor(n)) end
+    end
+
+    local function createSelectZoneStyleDropdown(title, description, order, stateKey, options, selected)
+        local row = Instance.new("Frame")
+        row.Name = "Dropdown_" .. stateKey
+        row.Size = UDim2.new(1, -10, 0, 42)
+        row.BackgroundColor3 = Colors.Slot
+        row.BorderSizePixel = 0
+        row.LayoutOrder = order
+        row.Parent = Scroll
+        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+        local rowStroke = Instance.new("UIStroke", row)
+        rowStroke.Color = ThemeColors[ActiveTheme].border
+        rowStroke.Thickness = 1
+        rowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        if registerBorder then registerBorder(rowStroke) end
+
+        local titleLabel = Instance.new("TextLabel")
+        titleLabel.Size = UDim2.new(1, -145, 0, 16)
+        titleLabel.Position = UDim2.new(0, 10, 0, 6)
+        titleLabel.BackgroundTransparency = 1
+        titleLabel.Text = title
+        titleLabel.TextColor3 = Colors.Text
+        titleLabel.Font = Enum.Font.GothamMedium
+        titleLabel.TextSize = 11
+        titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+        titleLabel.Parent = row
+
+        local descLabel = Instance.new("TextLabel")
+        descLabel.Size = UDim2.new(1, -145, 0, 12)
+        descLabel.Position = UDim2.new(0, 10, 0, 22)
+        descLabel.BackgroundTransparency = 1
+        descLabel.Text = description
+        descLabel.TextColor3 = Colors.SubText
+        descLabel.Font = Enum.Font.Gotham
+        descLabel.TextSize = 9
+        descLabel.TextXAlignment = Enum.TextXAlignment.Left
+        descLabel.Parent = row
+
+        local dropBox = Instance.new("TextButton")
+        dropBox.Name = "SelectButton"
+        dropBox.Size = UDim2.new(0, 125, 0, 24)
+        dropBox.Position = UDim2.new(1, -135, 0.5, -12)
+        dropBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+        dropBox.BorderSizePixel = 0
+        dropBox.TextColor3 = Colors.Text
+        dropBox.Font = Enum.Font.Gotham
+        dropBox.TextSize = 10
+        dropBox.AutoButtonColor = false
+        dropBox.Parent = row
+        Instance.new("UICorner", dropBox).CornerRadius = UDim.new(0, 5)
+
+        local popup = Instance.new("Frame")
+        popup.Name = "Popup_" .. stateKey
+        popup.Size = UDim2.new(0, 125, 0, 0)
+        popup.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+        popup.BorderSizePixel = 0
+        popup.Visible = false
+        popup.ZIndex = 100
+        popup.ClipsDescendants = true
+        popup.Parent = PopupLayer
+        table.insert(popupsToClean, popup)
+
+        Instance.new("UICorner", popup).CornerRadius = UDim.new(0, 5)
+        local popupStroke = Instance.new("UIStroke", popup)
+        popupStroke.Color = Colors.Stroke
+        popupStroke.Thickness = 1
+        popupStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+        local popupScroll = Instance.new("ScrollingFrame")
+        popupScroll.Size = UDim2.new(1, 0, 1, 0)
+        popupScroll.BackgroundTransparency = 1
+        popupScroll.BorderSizePixel = 0
+        popupScroll.ScrollBarThickness = 4
+        popupScroll.ScrollBarImageColor3 = Color3.fromRGB(190, 190, 198)
+        popupScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        popupScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        popupScroll.ZIndex = 101
+        popupScroll.Parent = popup
+
+        local popupList = Instance.new("UIListLayout", popupScroll)
+        popupList.SortOrder = Enum.SortOrder.LayoutOrder
+        popupList.Padding = UDim.new(0, 3)
+
+        local popupPad = Instance.new("UIPadding", popupScroll)
+        popupPad.PaddingTop = UDim.new(0, 5)
+        popupPad.PaddingBottom = UDim.new(0, 5)
+        popupPad.PaddingLeft = UDim.new(0, 5)
+        popupPad.PaddingRight = UDim.new(0, 5)
+
+        local list = { "None" }
+        for _, optionName in ipairs(options) do table.insert(list, optionName) end
+        local rowCount = #list + ((#options == 0) and 1 or 0)
+
+        local function updateDisplay()
+            local count = 0
+            for _, isSelected in pairs(selected) do if isSelected then count = count + 1 end end
+            dropBox.Text = (count == 0) and "Pilih Weapon" or (tostring(count) .. " Weapon dipilih")
+        end
+
+        local function refreshPopup()
+            for _, child in ipairs(popupScroll:GetChildren()) do
+                if child:IsA("TextButton") or child:IsA("TextLabel") then child:Destroy() end
+            end
+            for index, optionName in ipairs(list) do
+                local isSelected = (optionName == "None") and (next(selected) == nil) or (selected[optionName] == true)
+                local item = Instance.new("TextButton")
+                item.Size = UDim2.new(1, -6, 0, 27)
+                item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
+                item.BackgroundTransparency = isSelected and 0 or 1
+                item.Text = (isSelected and "✓  " or "    ") .. optionName
+                item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
+                item.Font = Enum.Font.GothamMedium
+                item.TextSize = 10
+                item.TextXAlignment = Enum.TextXAlignment.Left
+                item.AutoButtonColor = false
+                item.LayoutOrder = index
+                item.ZIndex = 102
+                item.Parent = popupScroll
+                Instance.new("UICorner", item).CornerRadius = UDim.new(0, 4)
+                Instance.new("UIPadding", item).PaddingLeft = UDim.new(0, 8)
+
+                item.MouseButton1Click:Connect(function()
+                    if optionName == "None" then
+                        table.clear(selected)
+                    else
+                        selected[optionName] = not selected[optionName] or nil
+                    end
+                    updateDisplay()
+                    refreshPopup()
+                    callFeatureHook(stateKey, "select", selected)
+                end)
+            end
+            if #options == 0 then
+                local emptyLabel = Instance.new("TextLabel")
+                emptyLabel.Size = UDim2.new(1, -6, 0, 24)
+                emptyLabel.BackgroundTransparency = 1
+                emptyLabel.Text = "Belum ada pilihan"
+                emptyLabel.TextColor3 = Colors.SubText
+                emptyLabel.Font = Enum.Font.Gotham
+                emptyLabel.TextSize = 9
+                emptyLabel.ZIndex = 102
+                emptyLabel.LayoutOrder = #list + 1
+                emptyLabel.Parent = popupScroll
+            end
+        end
+
+        local isOpen = false
+        local followConn
+
+        local function placePopup()
+            local absPos = dropBox.AbsolutePosition
+            local absSize = dropBox.AbsoluteSize
+            local layerPos = PopupLayer.AbsolutePosition
+            popup.Position = UDim2.new(0, absPos.X - layerPos.X - 3, 0, absPos.Y - layerPos.Y + absSize.Y + 2)
+        end
+
+        dropBox.MouseButton1Click:Connect(function()
+            if not isOpen then
+                isOpen = true
+                refreshPopup()
+                placePopup()
+                popup.Visible = true
+                popup.Size = UDim2.new(0, 125, 0, math.min(rowCount, 8) * 30 + 10)
+                followConn = RunService.RenderStepped:Connect(function()
+                    if not popup.Visible or not dropBox.Parent or not popup.Parent then
+                        if followConn then followConn:Disconnect(); followConn = nil end
+                        return
+                    end
+                    placePopup()
+                end)
+            else
+                isOpen = false
+                popup.Visible = false
+                popup.Size = UDim2.new(0, 125, 0, 0)
+                if followConn then followConn:Disconnect(); followConn = nil end
+            end
+        end)
+        updateDisplay()
+    end
+
+    local function createMinimumTextCard(title, description, order, stateKey)
+        local card = Instance.new("Frame")
+        card.Name = "Input_" .. stateKey
+        card.Size = UDim2.new(1, -10, 0, 42)
+        card.BackgroundColor3 = Colors.Slot
+        card.BorderSizePixel = 0
+        card.LayoutOrder = order
+        card.Parent = Scroll
+        Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
+        local cardStroke = Instance.new("UIStroke", card)
+        cardStroke.Color = ThemeColors[ActiveTheme].border
+        cardStroke.Thickness = 1
+        cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        if registerBorder then registerBorder(cardStroke) end
+
+        local titleLabel = Instance.new("TextLabel")
+        titleLabel.Size = UDim2.new(1, -145, 0, 16)
+        titleLabel.Position = UDim2.new(0, 10, 0, 6)
+        titleLabel.BackgroundTransparency = 1
+        titleLabel.Text = title
+        titleLabel.TextColor3 = Colors.Text
+        titleLabel.Font = Enum.Font.GothamMedium
+        titleLabel.TextSize = 11
+        titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+        titleLabel.Parent = card
+
+        local descLabel = Instance.new("TextLabel")
+        descLabel.Size = UDim2.new(1, -145, 0, 12)
+        descLabel.Position = UDim2.new(0, 10, 0, 22)
+        descLabel.BackgroundTransparency = 1
+        descLabel.Text = description
+        descLabel.TextColor3 = Colors.SubText
+        descLabel.Font = Enum.Font.Gotham
+        descLabel.TextSize = 9
+        descLabel.TextXAlignment = Enum.TextXAlignment.Left
+        descLabel.Parent = card
+
+        local box = Instance.new("TextBox")
+        box.Name = "MinimumBox"
+        box.Size = UDim2.new(0, 125, 0, 24)
+        box.Position = UDim2.new(1, -135, 0.5, -12)
+        box.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+        box.BorderSizePixel = 0
+        box.Text = (eco[stateKey] ~= nil) and formatShortStr(eco[stateKey]) or ""
+        box.PlaceholderText = "Minimum"
+        box.PlaceholderColor3 = Colors.SubText
+        box.TextColor3 = Colors.Text
+        box.Font = Enum.Font.Gotham
+        box.TextSize = 10
+        box.ClearTextOnFocus = false
+        box.Parent = card
+        Instance.new("UICorner", box).CornerRadius = UDim.new(0, 5)
+
+        local cleaning = false
+        box:GetPropertyChangedSignal("Text"):Connect(function()
+            if cleaning then return end
+            local raw = box.Text or ""
+            local clean = raw:gsub("[^%d%.kmbtqaisxKMBTQAISX]", "")
+            local dot = clean:find(".", 1, true)
+            if dot then
+                clean = clean:sub(1, dot) .. (clean:sub(dot + 1):gsub("%.", ""))
+            end
+            local suffix = clean:match("[kmbtqaisxKMBTQAISX]+$") or ""
+            if #suffix > 2 then
+                clean = clean:sub(1, #clean - (#suffix - 2))
+            end
+            if clean ~= box.Text then
+                cleaning = true
+                box.Text = clean
+                cleaning = false
+            end
+        end)
+
+        box.FocusLost:Connect(function()
+            local value = parseMoneyStr(box.Text)
+            eco[stateKey] = (value > 0) and value or nil
+            if value > 0 then
+                cleaning = true
+                box.Text = formatShortStr(value)
+                cleaning = false
+            end
+            callFeatureHook(stateKey, "input", eco[stateKey])
+        end)
+    end
+
+    local function loadEconomyPanel()
+        for _, p in ipairs(popupsToClean) do pcall(function() p:Destroy() end) end
+        table.clear(popupsToClean)
+        clearContent()
+
+        local order = 1
+        local function nextOrder()
+            local o = order
+            order = order + 1
+            return o
+        end
+
+        createUiOnlySectionLabel("Economy", nextOrder())
+        createUiOnlySectionLabel("Auto Buy Weapon", nextOrder())
+        createSelectZoneStyleDropdown("Weapon List", "Pilih satu atau beberapa weapon", nextOrder(), "autoBuyWeapon", WEAPON_OPTIONS, eco.weapons)
+        createMinimumTextCard("Minimum", "Wajib diisi sebelum ON", nextOrder(), "buyWeaponMin")
+        createUiOnlyToggle("Auto Buy Weapon List", "Aktifkan untuk mulai beli weapon", nextOrder(), "autoBuyWeaponList")
+
+        createUiOnlySectionLabel("Auto Buy Training", nextOrder())
+        createUiOnlyToggle("Auto Buy Training", "Hook terpisah - aksi game belum diisi", nextOrder(), "autoBuyTraining")
+        createMinimumTextCard("Minimum Harga", "Ketik minimum harga", nextOrder(), "autoBuyTrainingMin")
+
+        createUiOnlySectionLabel("Auto Upgrade Base", nextOrder())
+        createUiOnlyToggle("Auto Upgrade Base", "Hook terpisah - aksi game belum diisi", nextOrder(), "autoUpgradeBase")
+        createMinimumTextCard("Minimum Harga", "Ketik minimum harga", nextOrder(), "autoUpgradeBaseMin")
+
+        createUiOnlySectionLabel("Auto Train X2 Boost", nextOrder())
+        createUiOnlyToggle("Auto Train X2 Boost", "TP ke Dummy + Auto Fire AfkBoost", nextOrder(), "autoTrainX2Boost")
+
+        for _, item in ipairs({
+            { "Auto Equip Best Pet", "autoEquipBestPet" },
+            { "Auto Sell All", "autoSellAll" },
+        }) do
+            createUiOnlySectionLabel(item[1], nextOrder())
+            createUiOnlyToggle(item[1], "Hook terpisah - aksi game belum diisi", nextOrder(), item[2])
+        end
+        createUiOnlySectionLabel("Select Pet To Sell", nextOrder())
+        createUiOnlyDropdown("Select Pet To Sell", "Bisa pilih lebih dari satu", nextOrder(), "selectedPetsToSell", {}, true)
+    end
+
+    createSidebarButton("Economy", 2, "112245774650566", loadEconomyPanel)
+end)
+
+--============================================================
+-- IMPLEMENTASI HOOK (Auto Upgrade Base Diperbaiki)
+--============================================================
+task.spawn(function()
+    local Players   = game:GetService("Players")
+    local Workspace = game:GetService("Workspace")
+    local RS        = game:GetService("ReplicatedStorage")
+    local plr       = Players.LocalPlayer
+    local uid       = tostring(plr.UserId)
+
+    local function parseMoney(text)
+        if not text then return 0 end
+        text = string.lower(tostring(text)):gsub("%s+", "")
+        if text == "" then return 0 end
+        local num = tonumber(text:match("([%d%.]+)"))
+        if not num then return 0 end
+        if text:find("k")  then return num * 1e3
+        elseif text:find("m")  then return num * 1e6
+        elseif text:find("b")  then return num * 1e9
+        elseif text:find("t")  then return num * 1e12
+        elseif text:find("qa") then return num * 1e15
+        elseif text:find("qi") then return num * 1e18
+        elseif text:find("sx") then return num * 1e21
+        else return num end
+    end
+
+    local function formatShort(n)
+        if not n or n == 0 then return "0" end
+        if n >= 1e18 then return string.format("%.2fQi", n / 1e18)
+        elseif n >= 1e15 then return string.format("%.2fQa", n / 1e15)
+        elseif n >= 1e12 then return string.format("%.2fT",  n / 1e12)
+        elseif n >= 1e9  then return string.format("%.2fB",  n / 1e9)
+        elseif n >= 1e6  then return string.format("%.2fM",  n / 1e6)
+        elseif n >= 1e3  then return string.format("%.2fK",  n / 1e3)
+        else return tostring(math.floor(n)) end
+    end
+
+    local function scanMoneyOnly()
+        local pGui = plr:FindFirstChild("PlayerGui")
+        if not pGui then return 0 end
+        local containers = {pGui}
+        pcall(function() table.insert(containers, game:GetService("CoreGui")) end)
+        local highest = 0
+        for _, container in ipairs(containers) do
+            for _, obj in ipairs(container:GetDescendants()) do
+                if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible then
+                    if obj.Name == "Count" then
+                        local p = parseMoney(obj.Text)
+                        if p > highest then highest = p end
+                    end
+                end
+            end
+        end
+        return highest
+    end
+
+    local remotes = RS:WaitForChild("Remotes", 10)
+    local gunShopBuyRemote  = remotes and remotes:WaitForChild("GunShopBuy", 10)
+    local afkUpgradeRemote  = remotes and remotes:WaitForChild("AfkUpgrade", 10)
+    local farmUpgradeRemote = remotes and remotes:WaitForChild("FarmUpgrade", 10)
+    local afkBoostRemote    = remotes and remotes:WaitForChild("AfkBoost", 10)
+
+    local WEAPON_ORDER = {
+        "Sidekick", "Bandit Six", "Thumper", "Prairie Lever", "Talon",
+        "Bushwhacker", "Ridgeback", "Longhorn", "Riptide", "Glacier",
+        "Stromcaller", "Venomfang", "Hexblade", "Overdrive", "Magma Core",
+        "Sunspear", "Phoenix", "Dragonbone", "Void Reaper", "Celestial Eclipse",
+        "Abductor"
+    }
+    local function weaponNameToID(name)
+        for i, n in ipairs(WEAPON_ORDER) do
+            if n == name then return i end
+        end
+        return nil
+    end
+
+    local eco = _G.ZorxEconomy or {}
+    _G.ZorxEconomy = eco
+    if type(eco.weapons) ~= "table" then eco.weapons = {} end
+
+    if not FeatureHooks then FeatureHooks = {} end
+    FeatureHooks.autoBuyWeapon         = FeatureHooks.autoBuyWeapon         or {}
+    FeatureHooks.autoBuyWeaponList     = FeatureHooks.autoBuyWeaponList     or {}
+    FeatureHooks.autoBuyTraining       = FeatureHooks.autoBuyTraining       or {}
+    FeatureHooks.autoUpgradeBase       = FeatureHooks.autoUpgradeBase       or {}
+    FeatureHooks.autoTrainX2Boost      = FeatureHooks.autoTrainX2Boost      or {}
+    FeatureHooks.buyWeaponMin          = FeatureHooks.buyWeaponMin          or {}
+    FeatureHooks.autoBuyTrainingMin    = FeatureHooks.autoBuyTrainingMin    or {}
+    FeatureHooks.autoUpgradeBaseMin    = FeatureHooks.autoUpgradeBaseMin    or {}
+
+    -- ============================================================
+    -- AUTO BUY WEAPON LIST (TP + TEMBAK 5x BARENGAN -> 3 DETIK -> BALIK)
+    -- ============================================================
+    local autoBuyWeaponListEnabled = false
+    local isProcessing = false
+
+    FeatureHooks.autoBuyWeaponList.on = function()
+        autoBuyWeaponListEnabled = true
+    end
+    
+    FeatureHooks.autoBuyWeaponList.off = function()
+        autoBuyWeaponListEnabled = false
+    end
+
+    task.spawn(function()
+        while true do
+            if autoBuyWeaponListEnabled and gunShopBuyRemote and not isProcessing then
+                if eco.buyWeaponMin and eco.buyWeaponMin > 0 then
+                    local minPrice = tonumber(eco.buyWeaponMin) or 0
+                    local money = scanMoneyOnly()
+                    
+                    if money > 0 and money >= minPrice then
+                        local toBuy = {}
+                        for name, isSel in pairs(eco.weapons) do
+                            if isSel then
+                                local id = weaponNameToID(name)
+                                if id then table.insert(toBuy, { id = id, name = name }) end
+                            end
+                        end
+
+                        if #toBuy > 0 then
+                            isProcessing = true
+                            
+                            local char = plr.Character
+                            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                            local oldCFrame = hrp and hrp.CFrame
+
+                            -- TP BARENGAN TEMBAK REMOTE 5x
+                            if hrp then
+                                print("[Economy] Uang cukup! TP ke Toko & Tembak Remote 5x...")
+                                hrp.CFrame = CFrame.new(-63.68, 4.00, -8.41)
+                            end
+                            
+                            for _, w in ipairs(toBuy) do
+                                if not autoBuyWeaponListEnabled then break end
+                                for i = 1, 5 do
+                                    pcall(function()
+                                        gunShopBuyRemote:FireServer(w.id)
+                                    end)
+                                    print(("[Economy] -> Menembak: %s (x%d)"):format(w.name, i))
+                                    task.wait(0.1)
+                                end
+                            end
+                            
+                            print("[Economy] Menunggu 3 detik di toko...")
+                            task.wait(3)
+                            
+                            autoBuyWeaponListEnabled = false
+                            uiOnlyToggles.autoBuyWeaponList = false
+                            print("[Economy] Pembelian selesai. Auto Buy otomatis OFF.")
+                            
+                            if hrp and oldCFrame and plr.Character then
+                                hrp.CFrame = oldCFrame
+                                print("[Economy] Kembali ke AFK.")
+                            end
+
+                            isProcessing = false
+                        end
+                    end
+                end
+            end
+            task.wait(0.5)
+        end
+    end)
+
+    -- ============================================================
+    -- AUTO BUY TRAINING
+    -- ============================================================
+    local autoBuyTrainingEnabled = false
+    local trainingFired = false
+
+    FeatureHooks.autoBuyTraining.on = function()
+        autoBuyTrainingEnabled = true
+        trainingFired = false
+    end
+    FeatureHooks.autoBuyTraining.off = function()
+        autoBuyTrainingEnabled = false
+    end
+
+    FeatureHooks.autoBuyTrainingMin.input = function(_)
+        trainingFired = false
+    end
+
+    task.spawn(function()
+        while true do
+            if autoBuyTrainingEnabled and not trainingFired and afkUpgradeRemote then
+                local minPrice = tonumber(eco.autoBuyTrainingMin) or 0
+                if minPrice > 0 then
+                    local money = scanMoneyOnly()
+                    if money >= minPrice then
+                        pcall(function() afkUpgradeRemote:FireServer() end)
+                        print(("[Economy] Auto Buy Training tembak @ %s (min %s)")
+                            :format(formatShort(money), formatShort(minPrice)))
+                        trainingFired = true
+                    end
+                end
+            end
+            task.wait(0.5)
+        end
+    end)
+
+    -- ============================================================
+    -- AUTO UPGRADE BASE (FIX: Tanpa Kunci Mati, Langsung Tembak)
+    -- ============================================================
+    local autoUpgradeBaseEnabled = false
+    local baseUpgradeFired = false
+
+    FeatureHooks.autoUpgradeBase.on = function()
+        autoUpgradeBaseEnabled = true
+        baseUpgradeFired = false
+    end
+    FeatureHooks.autoUpgradeBase.off = function()
+        autoUpgradeBaseEnabled = false
+    end
+
+    FeatureHooks.autoUpgradeBaseMin.input = function(_)
+        baseUpgradeFired = false
+    end
+
+    task.spawn(function()
+        while true do
+            if autoUpgradeBaseEnabled and not baseUpgradeFired and farmUpgradeRemote then
+                local minPrice = tonumber(eco.autoUpgradeBaseMin) or 0
+                if minPrice > 0 then
+                    local money = scanMoneyOnly()
+                    if money >= minPrice then
+                        pcall(function() farmUpgradeRemote:FireServer() end)
+                        print(("[Economy] Auto Upgrade Base tembak @ %s (min %s)")
+                            :format(formatShort(money), formatShort(minPrice)))
+                        baseUpgradeFired = true
+                    end
+                end
+            end
+            task.wait(0.5)
+        end
+    end)
+
+    -- ============================================================
+    -- AUTO TRAIN X2 BOOST
+    -- ============================================================
+    local autoTrainX2Enabled = false
+
+    local function getHRP()
+        local c = plr.Character or plr.CharacterAdded:Wait()
+        return c:FindFirstChild("HumanoidRootPart")
+    end
+
+    local function findDummyPos()
+        local afk = Workspace:FindFirstChild("AfkStations"); if not afk then return end
+        local st  = afk:FindFirstChild(uid);                 if not st  then return end
+        local man = st:FindFirstChild("Mannequin");          if not man then return end
+        local d   = man:FindFirstChild("Dummy");             if not d   then return end
+        if d:IsA("BasePart") then return d.Position end
+        local root = d.PrimaryPart
+            or d:FindFirstChild("HumanoidRootPart")
+            or d:FindFirstChildWhichIsA("BasePart")
+        return root and root.Position
+    end
+
+    local function doTpToDummy()
+        local ok = false
+        for _ = 1, 60 do 
+            if not autoTrainX2Enabled then return end
+            local pos = findDummyPos()
+            if pos then
+                local hrp = getHRP()
+                if hrp then
+                    local target = pos + Vector3.new(0, 3, 0)
+                    hrp.CFrame = CFrame.new(target)
+                    task.wait(0.05)
+                    hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                    if (hrp.Position - target).Magnitude < 5 then
+                        ok = true
+                        print("[AutoTrainX2] Sukses TP ke Dummy!")
+                        break
+                    end
+                end
+            end
+            task.wait(0.5)
+        end
+        if not ok then
+            warn("[AutoTrainX2] Gagal TP. Pastikan kamu udah duduk di AFK Station dulu.")
+        end
+    end
+
+    FeatureHooks.autoTrainX2Boost.on = function()
+        autoTrainX2Enabled = true
+        task.spawn(function()
+            doTpToDummy()
+        end)
+        task.spawn(function()
+            while autoTrainX2Enabled do
+                if afkBoostRemote then
+                    pcall(function() afkBoostRemote:FireServer() end)
+                else
+                    local r = RS:FindFirstChild("Remotes")
+                    if r then afkBoostRemote = r:FindFirstChild("AfkBoost") end
+                end
+                task.wait(0.05)
+            end
+            print("[AutoTrainX2] Loop AfkBoost berhenti (OFF).")
+        end)
+    end
+
+    FeatureHooks.autoTrainX2Boost.off = function()
+        autoTrainX2Enabled = false
+    end
+end)
