@@ -4348,28 +4348,6 @@ task.spawn(function()
         "Sunspear", "Phoenix", "Dragonbone", "Void Reaper", "Celestial Eclipse",
         "Abductor"
     }
-    
-    -- DAFTAR HEWAN DARI FARM SAMPAI ALIEN PET
-    local PET_OPTIONS = {
-        "Chick", "Bunny", "Pig", "Sheep", "Horse", "Cow", "Scarecrow", "Bull",
-        "Mushroom Man", "Fox", "Owl", "Deer", "Boar", "Bear", "Moose", "Forest Stag",
-        "Meerkat", "Zebra", "Hyena", "Rhino", "Rhino Guard", "Giraffe", "Lion", "Elephant",
-        "Monkey", "Sloth", "Tapir", "Tiki Man", "Jaguar", "Gorilla", "Peacock Emperor", "Feathered Serpent",
-        "Fennec", "Vulture", "Mummy", "Cobra", "Mummy Croc", "Sandworm", "Scorpion King", "Anubis",
-        "Walrus", "Snowman", "Polar Bear", "Mammoth", "Sabertooth", "Wendigo", "Glacier Bear", "Yeti",
-        "Troll", "Anaconda", "Crocodile", "Plague Doctor", "Witch", "Swamp Thing", "Basilisk", "Bone Centipede",
-        "Dolphin", "Orca", "Whale", "Coral Whale", "Sea Serpent", "Star Jelly", "Ghost Pirate", "World Serpent",
-        "Pufferfish", "Anglerfish", "Shark", "Narwhal", "Sea King", "Void Angler", "Kraken", "Leviathan",
-        "Raptor", "Triceratops", "Stegosaurus", "Stego Fortress", "Bone Chief", "Pterodactyl", "T-Rex", "Brachiosaurus",
-        "Jack-in-the-Box", "Circus Seal", "Boxer Kangaroo", "Jester Monkey", "Strongman Gorilla", "Clown Lion", "Puppet Master", "Balloon Hydra",
-        "Skeleton Horse", "Werewolf", "Skeleton King", "Headless Horseman", "Spider Queen", "Bone Dragon", "Vampire", "Nightmare",
-        "Lava Bull", "Volcano Turtle", "Lava Titan", "Fire Demon", "Demon Bull", "Hellhound", "Magma Dragon", "Demon King",
-        "Mountain Ram", "Paper Tiger", "Samurai", "Lucky Cat", "Hoard Dragon", "Kirin", "Kitsune", "Cloud Dragon",
-        "Drill Mole", "UFO Cow", "Saw Mantis", "Rocket Rhino", "Mecha Gorilla", "Mecha Rex", "Clockwork Owl", "Laser Shark",
-        "War Boar", "Fenrir", "Unicorn", "Wyvern", "Dragon", "Chick Emperor", "Dragon Knight", "Shadow Dragon",
-        "Centaur", "Griffin", "Minotaur", "Cerberus", "Hydra", "Pegasus", "Three-Headed Dragon", "Thunder Dragon",
-        "Float Beast", "Alien Hound", "Hammer Raptor", "Six-Arm Ape", "Nebula Ray", "Acid Rex", "Plasma Dragon", "Antenna Elk"
-    }
 
     if not (clearContent and createSidebarButton and createUiOnlySectionLabel
         and createUiOnlyToggle and createUiOnlyDropdown
@@ -4404,7 +4382,7 @@ task.spawn(function()
     for _, key in ipairs({
         "autoBuyTraining", "autoUpgradeBase",
         "autoTrainX2Boost", "autoEquipBestPet", "autoSellAll",
-        "autoBuyWeaponList", "autoSellSelectedPet"
+        "autoBuyWeaponList"
     }) do
         if uiOnlyToggles[key] == nil then uiOnlyToggles[key] = false end
         ensureHook(key, { on = nil, off = nil })
@@ -4413,8 +4391,6 @@ task.spawn(function()
     ensureHook("buyWeaponMin", { input = nil })
     ensureHook("autoBuyTrainingMin", { input = nil })
     ensureHook("autoUpgradeBaseMin", { input = nil })
-    uiOnlySelections.selectedPetsToSell = uiOnlySelections.selectedPetsToSell or {}
-    ensureHook("selectedPetsToSell", { select = nil })
 
     local popupsToClean = {}
 
@@ -4744,11 +4720,6 @@ task.spawn(function()
         
         createUiOnlySectionLabel("Auto Sell All", nextOrder())
         createUiOnlyToggle("Auto Sell All", "Otomatis jual semua pet", nextOrder(), "autoSellAll")
-
-        createUiOnlySectionLabel("Select Pet To Sell", nextOrder())
-        createSelectZoneStyleDropdown("Pet To Sell", "Bisa pilih lebih dari satu", nextOrder(), "selectedPetsToSell", PET_OPTIONS, uiOnlySelections.selectedPetsToSell)
-        
-        createUiOnlyToggle("Auto Sell Selected Pet", "Otomatis jual pet yang dipilih", nextOrder(), "autoSellSelectedPet")
     end
 
     createSidebarButton("Economy", 2, "112245774650566", loadEconomyPanel)
@@ -4849,7 +4820,6 @@ task.spawn(function()
     
     FeatureHooks.autoEquipBestPet      = FeatureHooks.autoEquipBestPet      or {}
     FeatureHooks.autoSellAll           = FeatureHooks.autoSellAll           or {}
-    FeatureHooks.autoSellSelectedPet   = FeatureHooks.autoSellSelectedPet   or {}
 
     -- ============================================================
     -- AUTO BUY WEAPON LIST (TP + TEMBAK 5x BARENGAN -> 3 DETIK -> BALIK)
@@ -5111,43 +5081,6 @@ task.spawn(function()
                 end)
             end
             task.wait(1.5)
-        end
-    end)
-
-    -- ============================================================
-    -- AUTO SELL SELECTED PET (ON / OFF NYATA)
-    -- ============================================================
-    local autoSellSelectedEnabled = false
-
-    FeatureHooks.autoSellSelectedPet.on = function()
-        autoSellSelectedEnabled = true
-    end
-    FeatureHooks.autoSellSelectedPet.off = function()
-        autoSellSelectedEnabled = false
-    end
-
-    task.spawn(function()
-        while true do
-            if autoSellSelectedEnabled and eggActionRemote then
-                local selected = uiOnlySelections.selectedPetsToSell or {}
-                local hasSelected = false
-                
-                for petName, isSel in pairs(selected) do
-                    if isSel then
-                        hasSelected = true
-                        -- Coba pakai "Sell" atau "SellPet" (Standar Roblox game)
-                        pcall(function() eggActionRemote:FireServer("Sell", petName) end)
-                        pcall(function() eggActionRemote:FireServer("SellPet", petName) end)
-                        task.wait(0.2) -- Jeda antar hewan biar ga rate limit
-                    end
-                end
-                
-                if hasSelected then
-                    -- Kasih jeda 2 detik tiap selesai ngecek 1 list
-                    task.wait(2) 
-                end
-            end
-            task.wait(1)
         end
     end)
 end)
