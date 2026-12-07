@@ -4338,7 +4338,6 @@ InstallSnipe()
 
 --============================================================
 -- TAB "Economy" - PASANG PALING BAWAH SCRIPT
--- (tempel SETELAH baris createSidebarButton("Sniper", ...))
 --============================================================
 task.spawn(function()
     local WEAPON_OPTIONS = {
@@ -4349,7 +4348,7 @@ task.spawn(function()
         "Abductor"
     }
     
-    -- DAFTAR HEWAN DARI FARM SAMPAI ALIEN PET
+    -- DAFTAR HEWAN (Sesuai Zona Farm sampe Alien)
     local PET_OPTIONS = {
         "Chick", "Bunny", "Pig", "Sheep", "Horse", "Cow", "Scarecrow", "Bull",
         "Mushroom Man", "Fox", "Owl", "Deer", "Boar", "Bear", "Moose", "Forest Stag",
@@ -4738,7 +4737,6 @@ task.spawn(function()
         createUiOnlySectionLabel("Auto Train X2 Boost", nextOrder())
         createUiOnlyToggle("Auto Train X2 Boost", "TP ke Dummy + Auto Fire AfkBoost", nextOrder(), "autoTrainX2Boost")
         
-        -- ===== BAGIAN AUTO EQUIP & SELL =====
         createUiOnlySectionLabel("Auto Equip Best Pet", nextOrder())
         createUiOnlyToggle("Auto Equip Best Pet", "Otomatis equip pet terbaik", nextOrder(), "autoEquipBestPet")
         
@@ -4816,7 +4814,7 @@ task.spawn(function()
     local farmUpgradeRemote = remotes and remotes:WaitForChild("FarmUpgrade", 10)
     local afkBoostRemote    = remotes and remotes:WaitForChild("AfkBoost", 10)
     
-    -- REMOTE BARU BUAT EQUIP & SELL
+    -- REMOTE BUAT EQUIP & SELL
     local eggActionRemote   = remotes and remotes:WaitForChild("EggAction", 10)
 
     local WEAPON_ORDER = {
@@ -4852,7 +4850,7 @@ task.spawn(function()
     FeatureHooks.autoSellSelectedPet   = FeatureHooks.autoSellSelectedPet   or {}
 
     -- ============================================================
-    -- AUTO BUY WEAPON LIST (TP + TEMBAK 5x BARENGAN -> 3 DETIK -> BALIK)
+    -- AUTO BUY WEAPON LIST
     -- ============================================================
     local autoBuyWeaponListEnabled = false
     local isProcessing = false
@@ -5069,7 +5067,7 @@ task.spawn(function()
     end
 
     -- ============================================================
-    -- AUTO EQUIP BEST PET (ON / OFF NYATA)
+    -- AUTO EQUIP BEST PET (ON / OFF)
     -- ============================================================
     local autoEquipBestEnabled = false
 
@@ -5087,12 +5085,12 @@ task.spawn(function()
                     eggActionRemote:FireServer("EquipBest")
                 end)
             end
-            task.wait(1.5) -- Jeda aman biar server ga nganggap spam
+            task.wait(1.5)
         end
     end)
 
     -- ============================================================
-    -- AUTO SELL ALL (ON / OFF NYATA)
+    -- AUTO SELL ALL (ON / OFF)
     -- ============================================================
     local autoSellAllEnabled = false
 
@@ -5115,7 +5113,7 @@ task.spawn(function()
     end)
 
     -- ============================================================
-    -- AUTO SELL SELECTED PET (ON / OFF NYATA)
+    -- AUTO SELL SELECTED PET (FIX: Scan ID dari UI Inventory)
     -- ============================================================
     local autoSellSelectedEnabled = false
 
@@ -5126,25 +5124,68 @@ task.spawn(function()
         autoSellSelectedEnabled = false
     end
 
+    local function cleanName(n)
+        if not n then return "" end
+        n = tostring(n):lower()
+        n = n:gsub("%s*#%d+",""):gsub("%s*%(.*%)",""):gsub("%s*%[.*%]","")
+        return (n:gsub("[^a-z0-9]", ""))
+    end
+
     task.spawn(function()
         while true do
             if autoSellSelectedEnabled and eggActionRemote then
                 local selected = uiOnlySelections.selectedPetsToSell or {}
                 local hasSelected = false
-                
-                for petName, isSel in pairs(selected) do
-                    if isSel then
-                        hasSelected = true
-                        -- Coba pakai "Sell" atau "SellPet" (Standar Roblox game)
-                        pcall(function() eggActionRemote:FireServer("Sell", petName) end)
-                        pcall(function() eggActionRemote:FireServer("SellPet", petName) end)
-                        task.wait(0.2) -- Jeda antar hewan biar ga rate limit
-                    end
-                end
+                for _, isSel in pairs(selected) do if isSel then hasSelected = true; break end end
                 
                 if hasSelected then
-                    -- Kasih jeda 2 detik tiap selesai ngecek 1 list
-                    task.wait(2) 
+                    local pGui = plr:FindFirstChild("PlayerGui")
+                    if pGui then
+                        -- Scan semua TextLabel di UI Inventory
+                        for _, obj in ipairs(pGui:GetDescendants()) do
+                            if obj:IsA("TextLabel") and obj.Visible then
+                                local displayName = cleanName(obj.Text)
+                                local match = nil
+                                for petName, isSel in pairs(selected) do
+                                    if isSel and cleanName(petName) == displayName then
+                                        match = petName
+                                        break
+                                    end
+                                end
+                                
+                                if match then
+                                    -- Cari ID di Parent atau Child dari Frame pet tersebut
+                                    local parent = obj.Parent
+                                    local petId = nil
+                                    
+                                    -- Cek Atribut di Parent (Frame)
+                                    if parent then
+                                        if parent:GetAttribute("Id") then petId = parent:GetAttribute("Id") end
+                                        if not petId and parent:GetAttribute("PetId") then petId = parent:GetAttribute("PetId") end
+                                        
+                                        -- Cek Child (IntValue / TextLabel bernama "Id")
+                                        for _, child in ipairs(parent:GetChildren()) do
+                                            if (child:IsA("IntValue") or child:IsA("StringValue")) and string.lower(child.Name) == "id" then
+                                                petId = tonumber(child.Value)
+                                                break
+                                            elseif child:IsA("TextLabel") and string.lower(child.Name) == "id" then
+                                                petId = tonumber(child.Text)
+                                                break
+                                            end
+                                        end
+                                    end
+                                    
+                                    if petId then
+                                        -- Tembak remote Sell dengan ID
+                                        print(("[Economy] Jual %s (ID: %s)"):format(match, petId))
+                                        pcall(function() eggActionRemote:FireServer("Sell", petId) end)
+                                        task.wait(0.5) -- Jeda per hewan
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    task.wait(1.5) -- Jeda scan ulang
                 end
             end
             task.wait(1)
