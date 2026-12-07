@@ -3538,8 +3538,8 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v40 (HARDSPAWN 2-3s DELAY + SCAN BERULANG + SHOTFX CEPAT + FAST/INSTANT)
--- Zone & Rarity: fast+instant | Slider: live & full-range | No Emojis
+-- AUTO SNIPE v41 (HARDSPAWN 2-3s DELAY + SCAN BERULANG + SHOTFX CEPAT + FAST/INSTANT)
+-- Zone & Rarity terhubung otomatis | Slider live | No Emojis
 -- ============================================================
 local function InstallSnipe()
 
@@ -3552,11 +3552,11 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local FX_DELAY           = 0.02    -- Gap mini FX → Shoot (ShotFx tetap, dipercepat)
-local EGG_DELAY          = 2.5     -- Jeda antar shot (anti wait-a-moment) — LIVE-EDITABLE
+local FX_DELAY           = 0.02    -- Gap mini FX -> Shoot
+local EGG_DELAY          = 2.5     -- Jeda antar shot (LIVE-EDITABLE)
 local STALE_AFTER        = 20.0
-local WATCH_INTERVAL     = 1.0     -- Scan berulang (repeat live)
-local ZONE_PROCESS_WAIT  = 2.5     -- WAJIB: tunggu 2-3s setelah select zona
+local WATCH_INTERVAL     = 1.0     -- Scan berulang
+local ZONE_PROCESS_WAIT  = 2.5     -- Tunggu 2-3s setelah select zona
 local RETRY_AFTER        = 8
 local SCAN_BURST_DELAYS  = {0, 0.3, 0.7}  -- Burst 3x saat start
 
@@ -3567,7 +3567,7 @@ local SNIPE = {
 }
 
 -- ============================================================
--- SLIDER STATE (module-level, single listener, anti-leak)
+-- SLIDER STATE (module-level, anti-leak)
 -- ============================================================
 local sliderDragState = { active = false, applyFn = nil }
 
@@ -3701,7 +3701,7 @@ end
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
-    if count == 0 then return true end -- Jika tidak ada yang dipilih, snipe semua
+    if count == 0 then return true end -- Jika kosong, snipe semua rarity
     
     local rarLower = string.lower(tostring(rar or "Unknown")):gsub("%s+", "")
     if rarLower == "" or rarLower == "unknown" then return false end
@@ -3717,7 +3717,7 @@ end
 local function isZoneSelected(zoneId)
     local hasZones = false
     for _, isSel in pairs(selectedZones) do if isSel then hasZones = true; break end end
-    if not hasZones then return true end -- Jika tidak ada zona dipilih, snipe semua
+    if not hasZones then return true end -- Jika kosong, snipe semua zona
     if zoneId == nil then return true end
     local zoneName = ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
     return (selectedZones["Zona " .. tostring(zoneId)] == true)
@@ -3743,18 +3743,15 @@ task.spawn(function()
             inQueue[target.id] = nil
             local age = os.clock() - target.t
 
-            -- Cek apakah masih valid (belum basi & filter masih cocok)
             if age <= STALE_AFTER and isRaritySelected(target.rarity) and isZoneSelected(target.zoneId) then
                 local R = getRemotes()
                 local char = LocalPlayer.Character
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
                 if R and hrp then
-                    -- 1) SHOTFX dulu
                     if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
                     task.wait(FX_DELAY)
 
-                    -- 2) SHOOT
                     pcall(function() R.shoot:FireServer(target.id, true) end)
                     lastShot[target.id] = os.clock()
 
@@ -3762,8 +3759,6 @@ task.spawn(function()
                         print(string.format("[SNIPE] Tembak %s (Rarity: %s | Age: %.1fs | Jeda: %.1fs)",
                             tostring(target.name), tostring(target.rarity), age, EGG_DELAY))
                     end
-
-                    -- 3) Jeda antar shot
                     task.wait(EGG_DELAY)
                 else
                     task.wait(0.2)
@@ -3803,7 +3798,6 @@ local function queueAnimal(id, name, directRarity, directZone)
         rank = RARITY_RANK[rar] or 0, t = os.clock()
     })
     
-    -- Sort: Rarity tertinggi didahulukan, jika sama, yang paling lama nunggu didahulukan
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
@@ -3844,14 +3838,11 @@ local function connectSpawn()
 end
 
 -- ============================================================
--- FORCE SCAN
+-- FORCE SCAN & BUILD ZONE
 -- ============================================================
 forceScan = function(minThrottle)
     if not SNIPE.active then return end
-    if os.clock() < SNIPE.zoneProcessingUntil then
-        if DEBUG then print("[SCAN] Zona masih processing, skip") end
-        return
-    end
+    if os.clock() < SNIPE.zoneProcessingUntil then return end
     minThrottle = minThrottle or 0.1
     if os.clock() - lastScan < minThrottle then return end
     lastScan = os.clock()
@@ -3865,9 +3856,6 @@ forceScan = function(minThrottle)
     end)
 end
 
--- ============================================================
--- BUILD ZONE ARRAY
--- ============================================================
 buildZoneArray = function()
     local zonesArr = {}
     for i = 1, 18 do
@@ -3980,7 +3968,7 @@ local function loadSniperPanel()
 
     local drDesc = Instance.new("TextLabel")
     drDesc.Size = UDim2.new(1, -145, 0, 12); drDesc.Position = UDim2.new(0, 10, 0, 22)
-    drDesc.BackgroundTransparency = 1; drDesc.Text = "Pilih zona (auto tunggu 2.5s)"
+    drDesc.BackgroundTransparency = 1; drDesc.Text = "Pilih zona (auto filter rarity)"
     drDesc.TextColor3 = Colors.SubText; drDesc.Font = Enum.Font.Gotham; drDesc.TextSize = 9
     drDesc.TextXAlignment = Enum.TextXAlignment.Left; drDesc.Parent = dropdownRow
 
@@ -4017,11 +4005,11 @@ local function loadSniperPanel()
 
     local function updateZoneDisplay()
         local count = 0; for _, isSel in pairs(selectedZones) do if isSel then count += 1 end end
-        dropBox.Text = (count == 0) and "All Zones (Default)" or (tostring(count) .. " Zona dipilih")
+        dropBox.Text = (count == 0) and "All Zones" or (tostring(count) .. " Zona dipilih")
     end
 
     local function applyZoneItemStyle(item, isSelected, zoneName)
-        item.Text = (isSelected and "OK  " or "    ") .. zoneName
+        item.Text = (isSelected and "[OK] " or "     ") .. zoneName
         item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
         item.BackgroundTransparency = isSelected and 0 or 1
         item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
@@ -4066,6 +4054,7 @@ local function loadSniperPanel()
                 updateZoneDisplay()
                 updateAllZoneItems()
 
+                -- INSTAN FILTER RARITY SAAT ZONA DIUBAH
                 if rPopupVisible and refreshRarityPopup then
                     task.defer(refreshRarityPopup)
                 end
@@ -4100,7 +4089,7 @@ local function loadSniperPanel()
     end)
     updateZoneDisplay()
 
-    -- ===== RARITY =====
+    -- ===== RARITY (AUTO FILTER ZONA) =====
     createUiOnlySectionLabel("RARITY", order); order += 1
 
     local rarRow = Instance.new("Frame")
@@ -4118,7 +4107,7 @@ local function loadSniperPanel()
 
     local rrDesc = Instance.new("TextLabel")
     rrDesc.Size = UDim2.new(1, -145, 0, 12); rrDesc.Position = UDim2.new(0, 10, 0, 22)
-    rrDesc.BackgroundTransparency = 1; rrDesc.Text = "Pilih Rarity (instant)"; rrDesc.TextColor3 = Colors.SubText
+    rrDesc.BackgroundTransparency = 1; rrDesc.Text = "Auto menyesuaikan zona"; rrDesc.TextColor3 = Colors.SubText
     rrDesc.Font = Enum.Font.Gotham; rrDesc.TextSize = 9; rrDesc.TextXAlignment = Enum.TextXAlignment.Left; rrDesc.Parent = rarRow
 
     local rBox = Instance.new("TextButton")
@@ -4158,25 +4147,32 @@ local function loadSniperPanel()
             end
         end
         if not hasZone then for _, rar in ipairs(RARITY_LIST) do available[rar] = true end end
-        return available
+        return available, hasZone
     end
 
     local function updateRarityDisplay()
         local count = 0; for _, sel in pairs(SNIPE.rarities) do if sel then count += 1 end end
-        rBox.Text = (count == 0) and "All Rarity (Default)" or (tostring(count) .. " Rarity dipilih")
+        local hasZone = false
+        for _, isSel in pairs(selectedZones) do if isSel then hasZone = true; break end end
+        
+        if count == 0 then
+            rBox.Text = hasZone and "Auto (Sesuai Zona)" or "All Rarity"
+        else
+            rBox.Text = tostring(count) .. " Rarity dipilih"
+        end
     end
 
     local function applyRarityStyle(btn, rar)
         if not btn or not rar then return end
         local isSelected = SNIPE.rarities[rar] == true
-        btn.Text = (isSelected and "OK  " or "    ") .. tostring(rar)
+        btn.Text = (isSelected and "[OK] " or "     ") .. tostring(rar)
         btn.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
         btn.BackgroundTransparency = isSelected and 0 or 1
         btn.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
     end
 
     refreshRarityPopup = function()
-        local available = getAvailableRarities()
+        local available, hasZone = getAvailableRarities()
         updateRarityDisplay()
 
         if #cachedRarityButtons == 0 then
@@ -4254,7 +4250,7 @@ local function loadSniperPanel()
     toggle.Size = UDim2.new(0, 24, 0, 24); toggle.AnchorPoint = Vector2.new(1, 0.5); toggle.Position = UDim2.new(1, -10, 0.5, 0)
     toggle.BackgroundColor3 = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
     toggle.BorderSizePixel = 0; toggle.Text = enabled and "OK" or ""; toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
-    toggle.Font = Enum.Font.GothamBlack; toggle.TextSize = 16; toggle.AutoButtonColor = false; toggle.ZIndex = 5; toggle.Parent = card
+    toggle.Font = Enum.Font.GothamBlack; toggle.TextSize = 14; toggle.AutoButtonColor = false; toggle.ZIndex = 5; toggle.Parent = card
     Instance.new("UICorner", toggle).CornerRadius = UDim.new(0, 6)
     local toggleStroke = Instance.new("UIStroke", toggle); toggleStroke.Color = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     toggleStroke.Thickness = 1.25; toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; toggleStroke.Parent = toggle
@@ -4367,7 +4363,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] v40 - HardSpawn 2.5s | Scan repeat 1s | ShotFx fast | Filter fixed | No Emojis")
+print("[SNIPE] v41 - Zone & Rarity Linked | No Emojis | Fast Filter")
 
 end -- InstallSnipe
 InstallSnipe()
