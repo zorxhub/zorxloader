@@ -4348,6 +4348,28 @@ task.spawn(function()
         "Sunspear", "Phoenix", "Dragonbone", "Void Reaper", "Celestial Eclipse",
         "Abductor"
     }
+    
+    -- DAFTAR HEWAN DARI FARM SAMPAI ALIEN PET
+    local PET_OPTIONS = {
+        "Chick", "Bunny", "Pig", "Sheep", "Horse", "Cow", "Scarecrow", "Bull",
+        "Mushroom Man", "Fox", "Owl", "Deer", "Boar", "Bear", "Moose", "Forest Stag",
+        "Meerkat", "Zebra", "Hyena", "Rhino", "Rhino Guard", "Giraffe", "Lion", "Elephant",
+        "Monkey", "Sloth", "Tapir", "Tiki Man", "Jaguar", "Gorilla", "Peacock Emperor", "Feathered Serpent",
+        "Fennec", "Vulture", "Mummy", "Cobra", "Mummy Croc", "Sandworm", "Scorpion King", "Anubis",
+        "Walrus", "Snowman", "Polar Bear", "Mammoth", "Sabertooth", "Wendigo", "Glacier Bear", "Yeti",
+        "Troll", "Anaconda", "Crocodile", "Plague Doctor", "Witch", "Swamp Thing", "Basilisk", "Bone Centipede",
+        "Dolphin", "Orca", "Whale", "Coral Whale", "Sea Serpent", "Star Jelly", "Ghost Pirate", "World Serpent",
+        "Pufferfish", "Anglerfish", "Shark", "Narwhal", "Sea King", "Void Angler", "Kraken", "Leviathan",
+        "Raptor", "Triceratops", "Stegosaurus", "Stego Fortress", "Bone Chief", "Pterodactyl", "T-Rex", "Brachiosaurus",
+        "Jack-in-the-Box", "Circus Seal", "Boxer Kangaroo", "Jester Monkey", "Strongman Gorilla", "Clown Lion", "Puppet Master", "Balloon Hydra",
+        "Skeleton Horse", "Werewolf", "Skeleton King", "Headless Horseman", "Spider Queen", "Bone Dragon", "Vampire", "Nightmare",
+        "Lava Bull", "Volcano Turtle", "Lava Titan", "Fire Demon", "Demon Bull", "Hellhound", "Magma Dragon", "Demon King",
+        "Mountain Ram", "Paper Tiger", "Samurai", "Lucky Cat", "Hoard Dragon", "Kirin", "Kitsune", "Cloud Dragon",
+        "Drill Mole", "UFO Cow", "Saw Mantis", "Rocket Rhino", "Mecha Gorilla", "Mecha Rex", "Clockwork Owl", "Laser Shark",
+        "War Boar", "Fenrir", "Unicorn", "Wyvern", "Dragon", "Chick Emperor", "Dragon Knight", "Shadow Dragon",
+        "Centaur", "Griffin", "Minotaur", "Cerberus", "Hydra", "Pegasus", "Three-Headed Dragon", "Thunder Dragon",
+        "Float Beast", "Alien Hound", "Hammer Raptor", "Six-Arm Ape", "Nebula Ray", "Acid Rex", "Plasma Dragon", "Antenna Elk"
+    }
 
     if not (clearContent and createSidebarButton and createUiOnlySectionLabel
         and createUiOnlyToggle and createUiOnlyDropdown
@@ -4382,7 +4404,7 @@ task.spawn(function()
     for _, key in ipairs({
         "autoBuyTraining", "autoUpgradeBase",
         "autoTrainX2Boost", "autoEquipBestPet", "autoSellAll",
-        "autoBuyWeaponList"
+        "autoBuyWeaponList", "autoSellSelectedPet"
     }) do
         if uiOnlyToggles[key] == nil then uiOnlyToggles[key] = false end
         ensureHook(key, { on = nil, off = nil })
@@ -4518,7 +4540,7 @@ task.spawn(function()
         local function updateDisplay()
             local count = 0
             for _, isSelected in pairs(selected) do if isSelected then count = count + 1 end end
-            dropBox.Text = (count == 0) and "Pilih Weapon" or (tostring(count) .. " Weapon dipilih")
+            dropBox.Text = (count == 0) and "Pilih " .. title or (tostring(count) .. " dipilih")
         end
 
         local function refreshPopup()
@@ -4715,16 +4737,18 @@ task.spawn(function()
 
         createUiOnlySectionLabel("Auto Train X2 Boost", nextOrder())
         createUiOnlyToggle("Auto Train X2 Boost", "TP ke Dummy + Auto Fire AfkBoost", nextOrder(), "autoTrainX2Boost")
+        
+        -- ===== BAGIAN AUTO EQUIP & SELL =====
+        createUiOnlySectionLabel("Auto Equip Best Pet", nextOrder())
+        createUiOnlyToggle("Auto Equip Best Pet", "Otomatis equip pet terbaik", nextOrder(), "autoEquipBestPet")
+        
+        createUiOnlySectionLabel("Auto Sell All", nextOrder())
+        createUiOnlyToggle("Auto Sell All", "Otomatis jual semua pet", nextOrder(), "autoSellAll")
 
-        for _, item in ipairs({
-            { "Auto Equip Best Pet", "autoEquipBestPet" },
-            { "Auto Sell All", "autoSellAll" },
-        }) do
-            createUiOnlySectionLabel(item[1], nextOrder())
-            createUiOnlyToggle(item[1], "Hook terpisah - aksi game belum diisi", nextOrder(), item[2])
-        end
         createUiOnlySectionLabel("Select Pet To Sell", nextOrder())
-        createUiOnlyDropdown("Select Pet To Sell", "Bisa pilih lebih dari satu", nextOrder(), "selectedPetsToSell", {}, true)
+        createSelectZoneStyleDropdown("Pet To Sell", "Bisa pilih lebih dari satu", nextOrder(), "selectedPetsToSell", PET_OPTIONS, uiOnlySelections.selectedPetsToSell)
+        
+        createUiOnlyToggle("Auto Sell Selected Pet", "Otomatis jual pet yang dipilih", nextOrder(), "autoSellSelectedPet")
     end
 
     createSidebarButton("Economy", 2, "112245774650566", loadEconomyPanel)
@@ -4791,6 +4815,9 @@ task.spawn(function()
     local afkUpgradeRemote  = remotes and remotes:WaitForChild("AfkUpgrade", 10)
     local farmUpgradeRemote = remotes and remotes:WaitForChild("FarmUpgrade", 10)
     local afkBoostRemote    = remotes and remotes:WaitForChild("AfkBoost", 10)
+    
+    -- REMOTE BARU BUAT EQUIP & SELL
+    local eggActionRemote   = remotes and remotes:WaitForChild("EggAction", 10)
 
     local WEAPON_ORDER = {
         "Sidekick", "Bandit Six", "Thumper", "Prairie Lever", "Talon",
@@ -4819,6 +4846,10 @@ task.spawn(function()
     FeatureHooks.buyWeaponMin          = FeatureHooks.buyWeaponMin          or {}
     FeatureHooks.autoBuyTrainingMin    = FeatureHooks.autoBuyTrainingMin    or {}
     FeatureHooks.autoUpgradeBaseMin    = FeatureHooks.autoUpgradeBaseMin    or {}
+    
+    FeatureHooks.autoEquipBestPet      = FeatureHooks.autoEquipBestPet      or {}
+    FeatureHooks.autoSellAll           = FeatureHooks.autoSellAll           or {}
+    FeatureHooks.autoSellSelectedPet   = FeatureHooks.autoSellSelectedPet   or {}
 
     -- ============================================================
     -- AUTO BUY WEAPON LIST (TP + TEMBAK 5x BARENGAN -> 3 DETIK -> BALIK)
@@ -4857,7 +4888,6 @@ task.spawn(function()
                             local hrp = char and char:FindFirstChild("HumanoidRootPart")
                             local oldCFrame = hrp and hrp.CFrame
 
-                            -- TP BARENGAN TEMBAK REMOTE 5x
                             if hrp then
                                 print("[Economy] Uang cukup! TP ke Toko & Tembak Remote 5x...")
                                 hrp.CFrame = CFrame.new(-63.68, 4.00, -8.41)
@@ -4932,7 +4962,7 @@ task.spawn(function()
     end)
 
     -- ============================================================
-    -- AUTO UPGRADE BASE (FIX: Tanpa Kunci Mati, Langsung Tembak)
+    -- AUTO UPGRADE BASE
     -- ============================================================
     local autoUpgradeBaseEnabled = false
     local baseUpgradeFired = false
@@ -5037,4 +5067,87 @@ task.spawn(function()
     FeatureHooks.autoTrainX2Boost.off = function()
         autoTrainX2Enabled = false
     end
+
+    -- ============================================================
+    -- AUTO EQUIP BEST PET (ON / OFF NYATA)
+    -- ============================================================
+    local autoEquipBestEnabled = false
+
+    FeatureHooks.autoEquipBestPet.on = function()
+        autoEquipBestEnabled = true
+    end
+    FeatureHooks.autoEquipBestPet.off = function()
+        autoEquipBestEnabled = false
+    end
+
+    task.spawn(function()
+        while true do
+            if autoEquipBestEnabled and eggActionRemote then
+                pcall(function()
+                    eggActionRemote:FireServer("EquipBest")
+                end)
+            end
+            task.wait(1.5) -- Jeda aman biar server ga nganggap spam
+        end
+    end)
+
+    -- ============================================================
+    -- AUTO SELL ALL (ON / OFF NYATA)
+    -- ============================================================
+    local autoSellAllEnabled = false
+
+    FeatureHooks.autoSellAll.on = function()
+        autoSellAllEnabled = true
+    end
+    FeatureHooks.autoSellAll.off = function()
+        autoSellAllEnabled = false
+    end
+
+    task.spawn(function()
+        while true do
+            if autoSellAllEnabled and eggActionRemote then
+                pcall(function()
+                    eggActionRemote:FireServer("SellAll")
+                end)
+            end
+            task.wait(1.5)
+        end
+    end)
+
+    -- ============================================================
+    -- AUTO SELL SELECTED PET (ON / OFF NYATA)
+    -- ============================================================
+    local autoSellSelectedEnabled = false
+
+    FeatureHooks.autoSellSelectedPet.on = function()
+        autoSellSelectedEnabled = true
+    end
+    FeatureHooks.autoSellSelectedPet.off = function()
+        autoSellSelectedEnabled = false
+    end
+
+    task.spawn(function()
+        while true do
+            if autoSellSelectedEnabled and eggActionRemote then
+                local selected = uiOnlySelections.selectedPetsToSell or {}
+                local hasSelected = false
+                
+                for petName, isSel in pairs(selected) do
+                    if isSel then
+                        hasSelected = true
+                        -- Coba pakai "Sell" atau "SellPet" (Standar Roblox game)
+                        pcall(function() eggActionRemote:FireServer("Sell", petName) end)
+                        pcall(function() eggActionRemote:FireServer("SellPet", petName) end)
+                        task.wait(0.2) -- Jeda antar hewan biar ga rate limit
+                    end
+                end
+                
+                if hasSelected then
+                    -- Kasih jeda 2 detik tiap selesai ngecek 1 list
+                    task.wait(2) 
+                end
+            end
+            task.wait(1)
+        end
+    end)
 end)
