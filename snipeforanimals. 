@@ -3538,45 +3538,35 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v45 (FIX: toggle pertama gak jalan)
--- Perubahan dari v44:
---  1. Toggle UI sekarang jujur: centang cuma muncul kalau snipe BENAR-BENAR start
---     (dulu return startSnipe diabaikan, jadi UI ON padahal remote belum ketemu)
---  2. startSnipe nunggu remote (sampai REMOTE_WAIT detik), bukan langsung nyerah
---  3. Watchdog: kalau gak ada event HerdSpawn > IDLE_RESET detik, otomatis
---     soft-reset (reconnect listener + bersihin queue + watch ulang) = persis
---     efek dari "spam on/off" yang kamu lakuin manual
---  4. Rarity yang tersimpan tapi gak ada di zona terpilih otomatis dibuang
---  5. Loop tembak dibungkus pcall (gak bisa mati diam-diam), sort queue lazy
---  6. DEBUG log beneran jalan (cek console F9)
---  7. buildZoneArray / refreshRarityPopup jadi local (gak bentrok sama script lain)
+-- AUTO SNIPE v45 (RESPONSE-DRIVEN + FIXED WALL CLOCK)
 -- ============================================================
 local function InstallSnipe()
 
 local SR_Services = game:GetService("ReplicatedStorage")
 local RunService  = game:GetService("RunService")
 local LocalPlayer = game.Players.LocalPlayer
+local UserInputService = game:GetService("UserInputService")
 
 selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
-local DEBUG              = true
-local FX_DELAY           = 0.01
-local EGG_DELAY          = 0.15
-local STALE_AFTER        = 25.0
-local WATCH_INTERVAL     = 0.1     -- auto-spam scan
-local CLICK_COOLDOWN     = 0.2
-local IDLE_RESET         = 3.0     -- detik tanpa event spawn -> soft reset
-local REMOTE_WAIT        = 8       -- detik nunggu remote saat start
+local DEBUG          = true
+local FX_DELAY       = 0.01
+local EGG_DELAY      = 0.15
+local STALE_AFTER    = 25.0
+local WATCH_INTERVAL = 0.1      -- loop poll interval
+local WATCH_TIMEOUT  = 1.0      -- max tunggu respon sebelum retry
+local CLICK_COOLDOWN = 0.2      -- (untuk forceScan manual)
 
-local function dbg(...)
-    if DEBUG then print("[SNIPE]", ...) end
+-- ✅ WAJIB: wall clock. os.clock() = CPU time (gak naik saat task.wait)
+local function now()
+    return tick()
 end
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
     watchLoop = nil, spawnConn = nil, connectedSpawn = nil,
-    lastEvent = 0,
+    watchInFlight = false,
 }
 
 -- ============================================================
@@ -3599,16 +3589,6 @@ local function getRemotes()
     if not (hs and hw and hspawn) then return nil end
     SNIPE.remotes = { shoot = hs, watch = hw, spawn = hspawn, fx = fx }
     return SNIPE.remotes
-end
-
-local function waitRemotes(timeout)
-    local t0 = os.clock()
-    local R = getRemotes()
-    while not R and os.clock() - t0 < timeout do
-        task.wait(0.25)
-        R = getRemotes()
-    end
-    return R
 end
 
 -- ============================================================
@@ -3732,6 +3712,9 @@ local function isZoneSelected(zoneId)
         or (zoneName ~= nil and selectedZones[zoneName] == true)
 end
 
+-- ============================================================
+-- BUILD ZONE ARRAY
+-- ============================================================
 local function buildZoneArray()
     local zonesArr = {}
     for i = 1, 18 do
@@ -3747,56 +3730,34 @@ end
 -- LOGIKA PENEMBAKAN (QUEUE)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
-local queueDirty = false
-local warnedUnknown = {}
-
-local function queueSort(a, b)
-    if a.rank ~= b.rank then return a.rank > b.rank end
-    return a.t < b.t
-end
-
-local function fireStep()
-    if not (SNIPE.active and #firingQueue > 0) then
-        task.wait(0.05)
-        return
-    end
-
-    if queueDirty then
-        table.sort(firingQueue, queueSort)
-        queueDirty = false
-    end
-
-    local target = table.remove(firingQueue, 1)
-    inQueue[target.id] = nil
-    local age = os.clock() - target.t
-
-    if age <= STALE_AFTER and isRaritySelected(target.rarity) and isZoneSelected(target.zoneId) then
-        local R = getRemotes()
-        local char = LocalPlayer.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-
-        if R and hrp then
-            if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
-            task.wait(FX_DELAY)
-            pcall(function() R.shoot:FireServer(target.id, true) end)
-            lastShot[target.id] = os.clock()
-            dbg("TEMBAK", target.name, target.rarity, "zona", target.zoneId)
-            task.wait(EGG_DELAY)
-        else
-            -- belum siap (karakter/remote): balikin ke antrian, jangan dibuang
-            table.insert(firingQueue, 1, target)
-            inQueue[target.id] = true
-            task.wait(0.1)
-        end
-    end
-end
 
 task.spawn(function()
     while true do
-        local ok, err = pcall(fireStep)
-        if not ok then
-            dbg("error loop tembak:", err)
-            task.wait(0.2)
+        if SNIPE.active and #firingQueue > 0 then
+            local target = table.remove(firingQueue, 1)
+            inQueue[target.id] = nil
+            local age = now() - target.t
+
+            if age <= STALE_AFTER and isRaritySelected(target.rarity) and isZoneSelected(target.zoneId) then
+                local R = getRemotes()
+                local char = LocalPlayer.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+                if R and hrp then
+                    if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
+                    task.wait(FX_DELAY)
+                    pcall(function() R.shoot:FireServer(target.id, true) end)
+                    lastShot[target.id] = now()
+                    if DEBUG then
+                        print(("[SNIPE] 🔫 shot %s (%s)"):format(tostring(target.name), tostring(target.rarity)))
+                    end
+                    task.wait(EGG_DELAY)
+                else
+                    task.wait(0.1)
+                end
+            end
+        else
+            task.wait(0.05)
         end
     end
 end)
@@ -3804,13 +3765,14 @@ end)
 local function queueAnimal(id, name, directRarity, directZone)
     if inQueue[id] then return end
     local last = lastShot[id]
-    if last and os.clock() - last < 2.0 then return end
+    if last and now() - last < 2.0 then return end
 
     local rar, zoneId = getAnimalInfo(name, directRarity, directZone)
 
-    if rar == "Unknown" and not warnedUnknown[tostring(name)] then
-        warnedUnknown[tostring(name)] = true
-        dbg("nama hewan gak dikenal (gak ada di ZONE_DATA):", tostring(name), "rarity mentah:", tostring(directRarity))
+    if DEBUG then
+        print(("[SNIPE] 🐾 %s | rar=%s | zone=%s | passRar=%s | passZone=%s")
+            :format(tostring(name), tostring(rar), tostring(zoneId),
+                    tostring(isRaritySelected(rar)), tostring(isZoneSelected(zoneId))))
     end
 
     if not isRaritySelected(rar) then return end
@@ -3819,18 +3781,18 @@ local function queueAnimal(id, name, directRarity, directZone)
     inQueue[id] = true
     table.insert(firingQueue, {
         id = id, name = name, rarity = rar, zoneId = zoneId,
-        rank = RARITY_RANK[rar] or 0, t = os.clock()
+        rank = RARITY_RANK[rar] or 0, t = now()
     })
-    queueDirty = true
-    dbg("QUEUE", name, rar, "zona", zoneId)
+
+    table.sort(firingQueue, function(a, b)
+        if a.rank ~= b.rank then return a.rank > b.rank end
+        return a.t < b.t
+    end)
 end
 
 -- ============================================================
 -- LISTENER SPAWN
 -- ============================================================
-local foundCount = 0
-local lastNoAnimalLog = 0
-
 local function extractAnimals(v, depth)
     if type(v) ~= "table" or depth > 4 then return end
 
@@ -3840,7 +3802,6 @@ local function extractAnimals(v, depth)
     local zone = v.Zone or v.zone or v.ZoneId or v.zoneId or v[4]
 
     if id ~= nil and (type(name) == "string" or type(rarity) == "string") then
-        foundCount += 1
         queueAnimal(id, name or "Unknown", rarity, zone)
         return
     end
@@ -3853,49 +3814,48 @@ local function extractAnimals(v, depth)
 end
 
 local function connectSpawn()
-    if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
-    local R = getRemotes(); if not R then return false end
+    if SNIPE.spawnConn then
+        SNIPE.spawnConn:Disconnect()
+        SNIPE.spawnConn = nil
+    end
+    local R = getRemotes()
+    if not R then return false end
     SNIPE.connectedSpawn = R.spawn
     SNIPE.spawnConn = R.spawn.OnClientEvent:Connect(function(...)
         if not SNIPE.active then return end
-        SNIPE.lastEvent = os.clock()
+        SNIPE.watchInFlight = false   -- ✅ respon diterima → boleh kirim watch lagi
         local args = table.pack(...)
-        local before = foundCount
-        local ok, err = pcall(function()
+        pcall(function()
             for i = 1, args.n do
                 extractAnimals(args[i], 0)
             end
         end)
-        if not ok then dbg("error baca event:", err) end
-        if foundCount == before and os.clock() - lastNoAnimalLog > 3 then
-            lastNoAnimalLog = os.clock()
-            dbg("event HerdSpawn masuk tapi 0 hewan terbaca. jumlah arg:", args.n, "tipe arg1:", typeof(args[1]))
-        end
     end)
     return true
 end
 
 -- ============================================================
--- FORCE SCAN (AUTO-SPAM)
+-- FORCE SCAN (RESPONSE-DRIVEN)
 -- ============================================================
-local lastScan = 0
-local function forceScan(isClick, force)
+local function forceScan(isClick, bypass)
     if not SNIPE.active then return end
+    if SNIPE.watchInFlight and not bypass then return end   -- ✅ tunggu respon
 
-    local cooldown = isClick and CLICK_COOLDOWN or WATCH_INTERVAL
+    local RM = getRemotes()
+    if not RM then return end
 
-    if not force and os.clock() - lastScan < cooldown then return end
-    lastScan = os.clock()
+    if SNIPE.connectedSpawn ~= RM.spawn
+       or (SNIPE.spawnConn and not SNIPE.spawnConn.Connected) then
+        connectSpawn()
+    end
 
-    task.spawn(function()
-        local RM = getRemotes()
-        if not RM then return end
+    SNIPE.watchInFlight = true
+    pcall(function() RM.watch:FireServer(buildZoneArray()) end)
+    if DEBUG then print("[SNIPE] 📡 watch fired") end
 
-        if SNIPE.connectedSpawn ~= RM.spawn or (SNIPE.spawnConn and not SNIPE.spawnConn.Connected) then
-            connectSpawn()
-        end
-
-        pcall(function() RM.watch:FireServer(buildZoneArray()) end)
+    -- ⏱️ Timeout: buka gerbang lagi kalau respon nggak datang
+    task.delay(WATCH_TIMEOUT, function()
+        if SNIPE.active then SNIPE.watchInFlight = false end
     end)
 end
 
@@ -3904,50 +3864,37 @@ end
 -- ============================================================
 local function stopSnipe()
     SNIPE.active = false
-    table.clear(firingQueue)
-    table.clear(inQueue)
-    queueDirty = false
+    SNIPE.watchInFlight = false
+    firingQueue = {}
+    inQueue = {}
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
     SNIPE.connectedSpawn = nil
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
 end
 
--- Efek yang sama kayak spam on/off manual: reset bersih tanpa matiin snipe
-local function softReset()
-    dbg("tidak ada event", IDLE_RESET, "detik -> soft reset")
-    table.clear(firingQueue)
-    table.clear(inQueue)
-    table.clear(lastShot)
-    queueDirty = false
-    SNIPE.lastEvent = os.clock()
-    connectSpawn()
-    forceScan(false, true)
-end
-
 local function startSnipe()
+    local R = getRemotes()
+    if not R then
+        task.wait(0.1)
+        R = getRemotes()
+        if not R then return false, "Remote tidak ada!" end
+    end
     stopSnipe()
-
-    local R = waitRemotes(REMOTE_WAIT)
-    if not R then return false, "Remote tidak ketemu (HerdSpawn/HerdShoot/HerdWatch)" end
-
-    table.clear(lastShot)
     SNIPE.active = true
-    SNIPE.lastEvent = os.clock()
-    lastScan = 0
-    connectSpawn()
-    forceScan(false, true)
+    SNIPE.watchInFlight = false
+    if not connectSpawn() then
+        SNIPE.active = false
+        return false, "Gagal connect spawn"
+    end
+    forceScan(nil, true)  -- ✅ scan pertama dijamin kirim
 
     SNIPE.watchLoop = task.spawn(function()
         while SNIPE.active do
             forceScan()
-            if os.clock() - SNIPE.lastEvent > IDLE_RESET then
-                softReset()
-            end
             task.wait(WATCH_INTERVAL)
         end
     end)
-
-    dbg("START. zona:", table.concat(buildZoneArray(), ","))
+    if DEBUG then print("[SNIPE] ✅ Started (response-driven)") end
     return true
 end
 
@@ -3960,7 +3907,6 @@ local function loadSniperPanel()
     local zPopupVisible, rPopupVisible = false, false
     local zPopupFrame, rPopupFrame = nil, nil
     local cachedRarityButtons = {}
-    local refreshRarityPopup, pruneRarities -- forward declaration
 
     local function closePopups()
         if zPopupFrame then zPopupFrame.Visible = false; zPopupFrame.Size = UDim2.new(0, 125, 0, 0) end
@@ -4030,13 +3976,13 @@ local function loadSniperPanel()
 
             item.MouseButton1Click:Connect(function()
                 if zoneName == "None" then table.clear(selectedZones) else selectedZones[zoneName] = not selectedZones[zoneName] or nil end
-                if pruneRarities then pruneRarities() end -- buang rarity yang gak ada di zona terpilih
                 updateZoneDisplay(); refreshZonePopup()
-                if rPopupVisible and refreshRarityPopup then refreshRarityPopup() end
-                forceScan(true)
+                if rPopupVisible then refreshRarityPopup() end
+                forceScan(true, true)   -- ✅ bypass inFlight biar responsif
             end)
         end
     end
+
     dropBox.MouseButton1Click:Connect(function()
         if not zPopupVisible then closePopups(); zPopupVisible = true; refreshZonePopup(); popup.Visible = true; popup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10); makePopupFollow(dropBox, popup) else closePopups() end
     end)
@@ -4090,16 +4036,6 @@ local function loadSniperPanel()
         rBox.Text = (count == 0) and "Pilih Rarity" or (tostring(count) .. " Rarity dipilih")
     end
 
-    -- Rarity yang tadinya dipilih tapi gak ada di zona baru = bikin filter "nyangkut"
-    -- (gak ada hewan yang lolos), jadi dibuang otomatis.
-    function pruneRarities()
-        local available = getAvailableRarities()
-        for rar in pairs(SNIPE.rarities) do
-            if not available[rar] then SNIPE.rarities[rar] = nil end
-        end
-        updateRarityDisplay()
-    end
-
     function refreshRarityPopup()
         local available = getAvailableRarities(); updateRarityDisplay()
         if #cachedRarityButtons == 0 then
@@ -4121,7 +4057,7 @@ local function loadSniperPanel()
                         btn.BackgroundTransparency = sel and 0 or 1
                         btn.TextColor3 = sel and Color3.fromRGB(28, 28, 34) or Colors.Text
                     end
-                    forceScan(true)
+                    forceScan(true, true)  -- ✅ bypass biar langsung re-query
                 end)
                 item:SetAttribute("RarityName", rar)
                 table.insert(cachedRarityButtons, item)
@@ -4144,7 +4080,7 @@ local function loadSniperPanel()
     rBox.MouseButton1Click:Connect(function()
         if not rPopupVisible then closePopups(); rPopupVisible = true; refreshRarityPopup(); rPopup.Visible = true; rPopup.Size = UDim2.new(0, 125, 0, 8 * 30 + 10); makePopupFollow(rBox, rPopup) else closePopups() end
     end)
-    pruneRarities()
+    updateRarityDisplay()
 
     -- TOGGLE SNIPE
     createUiOnlySectionLabel("Automatic Snipe", order); order += 1
@@ -4159,55 +4095,39 @@ local function loadSniperPanel()
     titleLabel.Font = Enum.Font.GothamSemibold; titleLabel.TextSize = 11; titleLabel.TextXAlignment = Enum.TextXAlignment.Left
     titleLabel.Parent = card
 
-    local DESC_DEFAULT = "Auto-Spam Watch (Gacor)"
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = DESC_DEFAULT; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Response-Driven Watch (anti rate-limit)"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.Parent = card
 
+    local enabled = SNIPE.active
     local toggle = Instance.new("TextButton")
     toggle.Size = UDim2.new(0, 24, 0, 24); toggle.AnchorPoint = Vector2.new(1, 0.5); toggle.Position = UDim2.new(1, -10, 0.5, 0)
-    toggle.BorderSizePixel = 0; toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
+    toggle.BackgroundColor3 = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
+    toggle.BorderSizePixel = 0; toggle.Text = enabled and "✓" or ""; toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
     toggle.Font = Enum.Font.GothamBlack; toggle.TextSize = 16; toggle.AutoButtonColor = false; toggle.ZIndex = 5; toggle.Parent = card
     Instance.new("UICorner", toggle).CornerRadius = UDim.new(0, 6)
 
-    local function paint(isOn)
+    toggle.MouseButton1Click:Connect(function()
+        local isOn = not SNIPE.active
+        if DEBUG then print("[SNIPE] toggle ->", isOn) end
+        if isOn then
+            local ok, err = startSnipe()
+            if not ok then
+                warn("[SNIPE] ❌ Gagal start:", err)
+                return  -- ✅ toggle tetap off kalau gagal
+            end
+        else
+            stopSnipe()
+        end
         toggle.Text = isOn and "✓" or ""
         toggle.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
-    end
-    paint(SNIPE.active)
-
-    local busy = false
-    toggle.MouseButton1Click:Connect(function()
-        if busy then return end
-        busy = true
-
-        if SNIPE.active then
-            stopSnipe()
-            paint(false)
-            dbg("STOP")
-        else
-            descLabel.Text = "Menyambung ke game..."
-            local ok, err = startSnipe()
-            paint(ok == true)      -- UI cuma ON kalau snipe BENAR-BENAR jalan
-            if ok then
-                descLabel.Text = DESC_DEFAULT
-            else
-                warn("[SNIPE] gagal start:", err)
-                descLabel.Text = "Gagal: " .. tostring(err)
-                task.delay(4, function()
-                    if descLabel.Parent then descLabel.Text = DESC_DEFAULT end
-                end)
-            end
-        end
-
-        busy = false
     end)
 end
 
 createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
-print("[SNIPE] ✅ v45 — Auto-Spam Watch + Watchdog")
+print("[SNIPE] ✅ v45 — Response-Driven + Fixed Wall Clock")
 
 end
 InstallSnipe()
