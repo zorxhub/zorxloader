@@ -4708,11 +4708,11 @@ task.spawn(function()
         createMinimumTextCard("Minimum Price", "Type the minimum price", nextOrder(), "autoBuyTrainingMin")
 
         createUiOnlySectionLabel("Auto Upgrade Base", nextOrder())
-        createUiOnlyToggle("Auto Upgrade Base", "Separate hook - game action not set yet", nextOrder(), "autoUpgradeBase")
+        createUiOnlyToggle("Auto Upgrade Base", "automatic base purchase", nextOrder(), "autoUpgradeBase")
         createMinimumTextCard("Minimum Price", "Type the minimum price", nextOrder(), "autoUpgradeBaseMin")
 
         createUiOnlySectionLabel("Auto Train X2 Boost", nextOrder())
-        createUiOnlyToggle("Auto Train X2 Boost", "TP to Dummy + Auto Fire AfkBoost", nextOrder(), "autoTrainX2Boost")
+        createUiOnlyToggle("Auto Train X2 Boost", "x2 boost", nextOrder(), "autoTrainX2Boost")
         
         -- ===== BAGIAN AUTO EQUIP & SELL =====
         createUiOnlySectionLabel("Auto Equip Best Pet", nextOrder())
@@ -4722,7 +4722,7 @@ task.spawn(function()
         createUiOnlyToggle("Auto Sell All", "Automatically sell all pets", nextOrder(), "autoSellAll")
     end
 
-    createSidebarButton("Economy", 2, "112245774650566", loadEconomyPanel)
+    createSidebarButton("Economy", 2, "117984573145724", loadEconomyPanel)
 end)
 
 --============================================================
