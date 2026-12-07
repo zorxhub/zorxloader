@@ -4331,20 +4331,39 @@ local function loadSniperPanel()
 end
 
 task.spawn(function()
+    -- FIX UNTUK SNIPER
     local sniperBtn = createSidebarButton("Sniper", 1, "116283929226535", loadSniperPanel)
     local ic = sniperBtn and sniperBtn:FindFirstChild("Icon")
     if ic then
-        local iconSize = 20   -- ganti angka ini saja
-        sniperBtn.Size = UDim2.new(1, 0, 0, math.max(26, iconSize + 4))
+        local iconSize = 16   -- DIUBAH DARI 24 JADI 16 (biar kecil & pas)
+        sniperBtn.Size = UDim2.new(1, 0, 0, math.max(22, iconSize + 4)) -- Tinggi tombol jadi 20-22
         ic.Size = UDim2.new(0, iconSize, 0, iconSize)
-        ic.Position = UDim2.new(0, 5, 0.5, -math.floor(iconSize / 2))
+        ic.Position = UDim2.new(0, 8, 0.5, -math.floor(iconSize / 2))
         local lbl = sniperBtn:FindFirstChild("Label")
         if lbl then
-            lbl.Position = UDim2.new(0, iconSize + 9, 0, 0)
-            lbl.Size = UDim2.new(1, -(iconSize + 9), 1, 0)
+            lbl.Position = UDim2.new(0, iconSize + 14, 0, 0)
+            lbl.Size = UDim2.new(1, -(iconSize + 14), 1, 0)
+        end
+    end
+
+    -- FIX UNTUK ECONOMY (biar sama kaya Sniper)
+    local econBtn = SidebarButtonContainer and SidebarButtonContainer:FindFirstChild("Economy")
+    if econBtn then
+        local econIc = econBtn:FindFirstChild("Icon")
+        if econIc then
+            local iconSize = 16
+            econBtn.Size = UDim2.new(1, 0, 0, math.max(22, iconSize + 4))
+            econIc.Size = UDim2.new(0, iconSize, 0, iconSize)
+            econIc.Position = UDim2.new(0, 8, 0.5, -math.floor(iconSize / 2))
+            local lbl = econBtn:FindFirstChild("Label")
+            if lbl then
+                lbl.Position = UDim2.new(0, iconSize + 14, 0, 0)
+                lbl.Size = UDim2.new(1, -(iconSize + 14), 1, 0)
+            end
         end
     end
 end)
+
 print("[SNIPE] v43 - Fast Queue + Instant Shoot | Anti Miss")
 
 end -- InstallSnipe
