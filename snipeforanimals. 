@@ -4330,7 +4330,7 @@ local function loadSniperPanel()
 
 end
 
-createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
+createSidebarButton("Sniper", 1, "116283929226535", loadSniperPanel)
 print("[SNIPE] v43 - Fast Queue + Instant Shoot | Anti Miss")
 
 end -- InstallSnipe
