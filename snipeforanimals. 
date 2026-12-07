@@ -3976,7 +3976,7 @@ local function loadSniperPanel()
 
     local drDesc = Instance.new("TextLabel")
     drDesc.Size = UDim2.new(1, -145, 0, 12); drDesc.Position = UDim2.new(0, 10, 0, 22)
-    drDesc.BackgroundTransparency = 1; drDesc.Text = "Pilih zona (auto tunggu 2s)"
+    drDesc.BackgroundTransparency = 1; drDesc.Text = "Select Zone Snipe"
     drDesc.TextColor3 = Colors.SubText; drDesc.Font = Enum.Font.Gotham; drDesc.TextSize = 9
     drDesc.TextXAlignment = Enum.TextXAlignment.Left; drDesc.Parent = dropdownRow
 
@@ -4159,7 +4159,7 @@ local function loadSniperPanel()
 
     local function updateRarityDisplay()
         local count = 0; for _, sel in pairs(SNIPE.rarities) do if sel then count += 1 end end
-        rBox.Text = (count == 0) and "Pilih Rarity" or (tostring(count) .. " Rarity dipilih")
+        rBox.Text = (count == 0) and "Pilih Rarity" or (tostring(count) .. "Select Rarty Snipe")
     end
 
     local function applyRarityStyle(btn, rar)
@@ -4241,7 +4241,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Live Scan (repeat)"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Instant Snipe"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4285,7 +4285,7 @@ local function loadSniperPanel()
 
     local sliderTitle = Instance.new("TextLabel")
     sliderTitle.Size = UDim2.new(1, -20, 0, 16); sliderTitle.Position = UDim2.new(0, 10, 0, 6)
-    sliderTitle.BackgroundTransparency = 1; sliderTitle.Text = "Kecepatan Tembak (Geser)"; sliderTitle.TextColor3 = Colors.Text
+    sliderTitle.BackgroundTransparency = 1; sliderTitle.Text = "Sniper delay settings"; sliderTitle.TextColor3 = Colors.Text
     sliderTitle.Font = Enum.Font.GothamMedium; sliderTitle.TextSize = 10; sliderTitle.TextXAlignment = Enum.TextXAlignment.Left
     sliderTitle.Parent = sliderRow
 
