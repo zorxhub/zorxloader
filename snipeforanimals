@@ -4722,11 +4722,11 @@ task.spawn(function()
         createUiOnlyToggle("Auto Sell All", "Automatically sell all pets", nextOrder(), "autoSellAll")
     end
 
-    local ecoBtn = createSidebarButton("Economy", 2, "117984573145724", loadEconomyPanel)
+local ecoBtn = createSidebarButton("Economy", 2, "117984573145724", loadEconomyPanel)
     local ic = ecoBtn and ecoBtn:FindFirstChild("Icon")
     if ic then
-        ic.Size = UDim2.new(0, 20, 0, 20)        -- ini ukurannya (lebar, tinggi) dalam piksel
-        ic.Position = UDim2.new(0, 5, 0.5, -9)   -- angka terakhir = setengah tinggi, dibuat negatif
+        ic.Size = UDim2.new(0, 20, 0, 20)        -- Ukuran 20x20
+        ic.Position = UDim2.new(0, 5, 0.5, -10)  -- UBAH -9 JADI -10 (biar pas tengah)
     end
 end)
 
