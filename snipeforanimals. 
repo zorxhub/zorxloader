@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v43 (UI v40 + Fast Queue + Instant Shoot / No Miss)
+-- AUTO SNIPE v44 (FASTEST SPEED + RARITY INSTANT SHOOT)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3517,14 +3517,14 @@ local UserInputService = game:GetService("UserInputService")
 
 selectedZones = selectedZones or {}
 
--- ===== PENGATURAN =====
+-- ===== PENGATURAN (SUPER FAST) =====
 local DEBUG              = true
-local EGG_DELAY          = 1.5     -- Default jeda (bisa digeser 1.0s - 5.0s)
+local EGG_DELAY          = 0.8     -- Default jeda dipercepat (bisa digeser 0.5s - 5.0s)
 local STALE_AFTER        = 6.0     -- Antrean > 6 detik dianggap hangus/basi
-local WATCH_INTERVAL     = 1.0     -- Scan berulang tiap 1 detik
-local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona baru (jangan terlalu lama)
+local WATCH_INTERVAL     = 0.3     -- Scan berulang dipercepat (0.3 detik)
+local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona baru
 local RETRY_AFTER        = 8       -- Cegah tembak ID yang sama dalam 8 detik
-local SCAN_BURST_DELAYS  = {0, 0.3, 0.7} -- Burst 3x pas start
+local SCAN_BURST_DELAYS  = {0, 0.1, 0.2} -- Burst super ngebut (0.1s per scan)
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3667,7 +3667,7 @@ end
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
-    if count == 0 then return true end -- Snipe semua jika kosong
+    if count == 0 then return true end
     
     local rarLower = string.lower(tostring(rar or "Unknown")):gsub("%s+", "")
     if rarLower == "" or rarLower == "unknown" then return false end
@@ -3698,7 +3698,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (FAST QUEUE - ANTI MISS)
+-- LOGIKA PENEMBAKAN (SUPER FAST)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3706,9 +3706,9 @@ local lastProcessTime = 0
 task.spawn(function()
     while true do
         if SNIPE.active and #firingQueue > 0 then
-            -- Cek apakah server cooldown (EGG_DELAY) udah selesai
+            -- Cek cooldown
             if os.clock() - lastProcessTime < EGG_DELAY then
-                task.wait(0.02)
+                task.wait(0.01) -- Ngecek lebih cepat (100 FPS)
             else
                 local target = table.remove(firingQueue, 1)
                 inQueue[target.id] = nil
@@ -3720,12 +3720,11 @@ task.spawn(function()
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
                     if R and hrp then
-                        -- 1) TEMBAK INSTAN (Jangan pakai delay, server bisa miss)
+                        -- TEMBAK INSTAN
                         pcall(function() R.shoot:FireServer(target.id, true) end)
                         lastShot[target.id] = os.clock()
                         lastProcessTime = os.clock()
                         
-                        -- 2) FX jalan di background biar gak nge-blok
                         if R.fx then 
                             task.spawn(function() 
                                 pcall(function() R.fx:FireServer(hrp.Position) end) 
@@ -3737,7 +3736,7 @@ task.spawn(function()
                                 tostring(target.name), tostring(target.rarity), age, EGG_DELAY))
                         end
                     else
-                        task.wait(0.1)
+                        task.wait(0.05)
                     end
                 else
                     if DEBUG then
@@ -3747,7 +3746,7 @@ task.spawn(function()
                 end
             end
         else
-            task.wait(0.02)
+            task.wait(0.01) -- Idle ngecek lebih cepat
         end
     end
 end)
@@ -3760,12 +3759,8 @@ local function queueAnimal(id, name, directRarity, directZone)
     local rar, zoneId = getAnimalInfo(name, directRarity)
     if directZone then zoneId = tonumber(directZone) or directZone end
 
-    if not isRaritySelected(rar) then
-        return
-    end
-    if not isZoneSelected(zoneId) then
-        return
-    end
+    if not isRaritySelected(rar) then return end
+    if not isZoneSelected(zoneId) then return end
 
     inQueue[id] = true
     table.insert(firingQueue, {
@@ -3773,14 +3768,10 @@ local function queueAnimal(id, name, directRarity, directZone)
         rank = RARITY_RANK[rar] or 0, t = os.clock()
     })
     
-    -- SORTING: Urutkan dari Rarity tertinggi ke terendah. Kalau sama, yang paling lama nunggu didahulukan.
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
     end)
-
-    if DEBUG then print(string.format("[QUEUE] Masuk: %s (Rarity: %s) | Antrean: %d",
-        tostring(name), tostring(rar), #firingQueue)) end
 end
 
 -- ============================================================
@@ -3794,8 +3785,6 @@ local function extractAnimals(v, depth)
     local zone = v.Zone or v.zone or v.ZoneId or v.zoneId
 
     if id ~= nil and (type(name) == "string" or type(rarity) == "string") then
-        if DEBUG then print(string.format("[SPAWN] ID: %s | Nama: %s | Rarity: %s | Zona: %s",
-            tostring(id), tostring(name), tostring(rarity), tostring(zone))) end
         queueAnimal(id, name or "Unknown", rarity, zone)
         return
     end
@@ -3894,7 +3883,7 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI (v40 Style)
+-- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
     sliderDragState.active = false
@@ -4162,11 +4151,12 @@ local function loadSniperPanel()
                     end
                     
                     -- ==========================================
-                    -- FIX DISINI BRE! BURST SCAN OTOMATIS PAS KLIK RARITY
+                    -- SUPER FAST RESET (Biar cooldown ga nyangkut)
                     -- ==========================================
                     if SNIPE.active then
                         firingQueue = {}
                         inQueue = {}
+                        lastProcessTime = 0 -- Reset cooldown biar bisa nembak instan
                         connectSpawn()
                         task.spawn(function()
                             for _, delay in ipairs(SCAN_BURST_DELAYS) do
@@ -4248,7 +4238,7 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
                 descLabel.Text = "Live Scan (repeat)"; descLabel.TextColor3 = Colors.SubText; return
             end
-            if DEBUG then print("[TOGGLE] Auto Snipe ON - burst 3x + repeat 1s") end
+            if DEBUG then print("[TOGGLE] Auto Snipe ON - burst 3x + repeat 0.3s") end
         else
             stopSnipe()
             if DEBUG then print("[TOGGLE] Auto Snipe OFF") end
@@ -4285,7 +4275,7 @@ local function loadSniperPanel()
     barBg.Parent = sliderRow
     Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
 
-    local SLIDER_MIN, SLIDER_MAX = 1.0, 5.0
+    local SLIDER_MIN, SLIDER_MAX = 0.5, 5.0 -- Dipercepat sampai 0.5s
     local barFill = Instance.new("Frame")
     local initPct = math.clamp((EGG_DELAY - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN), 0, 1)
     barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
@@ -4315,7 +4305,7 @@ local function loadSniperPanel()
         EGG_DELAY = newDelay
         speedText.Text = string.format("Jeda: %.1fs", newDelay)
 
-        if newDelay < 1.5 then
+        if newDelay < 1.0 then
             barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
             speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
         else
@@ -4324,7 +4314,7 @@ local function loadSniperPanel()
         end
     end
 
-    if EGG_DELAY < 1.5 then
+    if EGG_DELAY < 1.0 then
         barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
         speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
     end
@@ -4347,7 +4337,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v43 - Fast Queue + Instant Shoot | Anti Miss")
+print("[SNIPE] v44 - SUPER FAST + Instant Rarity Shoot")
 
 end -- InstallSnipe
 InstallSnipe()
