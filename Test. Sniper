@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v59 (Instant Priority Bypass + Strict Rarity)
+-- AUTO SNIPE v62 (Strict Priority Batch + Anti Miss)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3517,15 +3517,15 @@ local UserInputService = game:GetService("UserInputService")
 
 selectedZones = selectedZones or {}
 
--- ===== PENGATURAN (OTOMATIS) =====
+-- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 0.5     -- Jeda normal untuk rarity rendah
-local STALE_AFTER        = 10.0    -- Antrean 10 detik
+local EGG_DELAY          = 0.1     -- Jeda sangat singkat antar hewan
+local STALE_AFTER        = 5.0     -- Antrean 5 detik
 local WATCH_INTERVAL     = 0.3     
 local ZONE_PROCESS_WAIT  = 2.0     
 local RETRY_AFTER        = 5       
-local SPAM_AMOUNT        = 10      -- Spam 10x biar masuk
-local SPAM_GAP           = 0.02    
+local SPAM_AMOUNT        = 10      -- Spam 10x
+local SPAM_GAP           = 0.01    
 local SCAN_BURST_DELAYS  = {0, 0.1, 0.2, 0.4, 0.7, 1.0} 
 
 -- ===== TELEPORT CONFIG =====
@@ -3686,14 +3686,6 @@ local function getAnimalInfo(name, directRarity)
             local rar = ANIMAL_RARITY_MAP[cName]
             local zone = ANIMAL_ZONE_MAP[cName]
             if rar then return rar, zone end
-
-            local bestKey
-            for k in pairs(ANIMAL_RARITY_MAP) do
-                if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then bestKey = k end
-            end
-            if bestKey then
-                return ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey]
-            end
         end
     end
 
@@ -3707,21 +3699,7 @@ local function isRaritySelected(rar)
     if count == 0 then return true end
     
     local normRar = normalizeRarity(rar)
-    
-    if normRar == "Unknown" then
-        if rar then
-            local rawLower = string.lower(tostring(rar)):gsub("[^a-z0-9]", "")
-            for selRar, isOn in pairs(SNIPE.rarities) do
-                if isOn then
-                    local rawSel = string.lower(tostring(selRar)):gsub("[^a-z0-9]", "")
-                    if rawLower ~= "" and rawSel ~= "" and (rawLower:find(rawSel, 1, true) or rawSel:find(rawLower, 1, true)) then
-                        return true
-                    end
-                end
-            end
-        end
-        return false
-    end
+    if normRar == "Unknown" then return false end
     
     for selRar, isOn in pairs(SNIPE.rarities) do
         if isOn then
@@ -3752,7 +3730,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (PRIORITY BYPASS)
+-- LOGIKA PENEMBAKAN (STRICT PRIORITY)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3761,12 +3739,8 @@ task.spawn(function()
     while true do
         if SNIPE.active and #firingQueue > 0 then
             local now = os.clock()
-            local topTarget = firingQueue[1]
             
-            -- BYPASS COOLDOWN JIKA RARITY TINGGI (Divine = 9 ke atas)
-            local isHighTier = (topTarget.rank and topTarget.rank >= 9) 
-            
-            if (now - lastProcessTime >= EGG_DELAY) or isHighTier then
+            if now - lastProcessTime >= EGG_DELAY then
                 local target = table.remove(firingQueue, 1)
                 inQueue[target.id] = nil
                 local age = now - target.t
@@ -3799,9 +3773,8 @@ task.spawn(function()
                         lastProcessTime = os.clock()
 
                         if DEBUG then
-                            local instantTag = isHighTier and " [INSTANT]" or ""
-                            print(string.format("[SNIPER] %s | %s | ID: %s%s", 
-                                tostring(target.name), tostring(target.rarity), tostring(target.id), instantTag))
+                            print(string.format("[SNIPER] %s | %s | ID: %s", 
+                                tostring(target.name), tostring(target.rarity), tostring(target.id)))
                         end
                     else
                         table.insert(firingQueue, 1, target)
@@ -3843,7 +3816,7 @@ local function queueAnimal(id, name, directRarity, directZone)
         rank = RARITY_RANK[rar] or 0, t = now
     })
     
-    -- PRIORITAS TERTINGGI DI ATAS
+    -- SORTIR DARI RARITY TERTINGGI (DIVINE) KE TERENDAH
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
@@ -4207,8 +4180,21 @@ local function loadSniperPanel()
     end
 
     local function updateRarityDisplay()
-        local count = 0; for _, sel in pairs(SNIPE.rarities) do if sel then count += 1 end end
-        rBox.Text = (count == 0) and "Select Rarity" or (tostring(count) .. " Rarity Selected")
+        local selectedList = {}
+        for selRar, isOn in pairs(SNIPE.rarities) do
+            if isOn and type(selRar) == "string" then
+                table.insert(selectedList, selRar)
+            end
+        end
+        
+        local count = #selectedList
+        if count == 0 then
+            rBox.Text = "Select Rarity"
+        elseif count == 1 then
+            rBox.Text = selectedList[1]
+        else
+            rBox.Text = tostring(count) .. " Rarity Selected"
+        end
     end
 
     local function applyRarityStyle(btn, rar)
@@ -4305,7 +4291,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Auto Speed (Priority Bypass)"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Strict Priority (High Tier First)"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4326,7 +4312,7 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Auto Speed (Priority Bypass)"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Strict Priority (High Tier First)"; descLabel.TextColor3 = Colors.SubText; return
             end
         else
             stopSnipe()
@@ -4339,7 +4325,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPER] v59 - Instant Priority Bypass")
+print("[SNIPER] v62 - Strict Priority Batch")
 
 end -- InstallSnipe
 InstallSnipe()
