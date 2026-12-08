@@ -4160,11 +4160,27 @@ local function loadSniperPanel()
                     for _, btn in ipairs(cachedRarityButtons) do
                         applyRarityStyle(btn, btn:GetAttribute("RarityName"))
                     end
-                    task.defer(function()
-                        lastScan = 0
-                        forceScan(0)
-                    end)
-                    if DEBUG then print(string.format("[RARITY] %s di-toggle -> scan instan", tostring(rar))) end
+                    
+                    -- ==========================================
+                    -- FIX DISINI BRE! BURST SCAN OTOMATIS PAS KLIK RARITY
+                    -- ==========================================
+                    if SNIPE.active then
+                        firingQueue = {}
+                        inQueue = {}
+                        connectSpawn()
+                        task.spawn(function()
+                            for _, delay in ipairs(SCAN_BURST_DELAYS) do
+                                if not SNIPE.active then return end
+                                if delay > 0 then task.wait(delay) end
+                                local RM = getRemotes()
+                                if RM and buildZoneArray then
+                                    pcall(function() RM.watch:FireServer(buildZoneArray()) end)
+                                end
+                            end
+                        end)
+                    end
+                    
+                    if DEBUG then print(string.format("[RARITY] %s di-toggle -> burst scan instan", tostring(rar))) end
                 end)
             end
         end
