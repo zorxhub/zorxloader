@@ -4330,7 +4330,7 @@ local function loadSniperPanel()
 
 end
 
-createSidebarButton("Sniper", 1, "76551269066313", loadSniperPanel)
+createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
 print("[SNIPE] v43 - Fast Queue + Instant Shoot | Anti Miss")
 
 end -- InstallSnipe
@@ -4722,12 +4722,7 @@ task.spawn(function()
         createUiOnlyToggle("Auto Sell All", "Automatically sell all pets", nextOrder(), "autoSellAll")
     end
 
-    local ecoBtn = createSidebarButton("Economy", 2, "117984573145724", loadEconomyPanel)
-    local ic = ecoBtn and ecoBtn:FindFirstChild("Icon")
-    if ic then
-        ic.Size = UDim2.new(0, 20, 0, 20)        -- ini ukurannya (lebar, tinggi) dalam piksel
-        ic.Position = UDim2.new(0, 5, 0.5, -9)   -- angka terakhir = setengah tinggi, dibuat negatif
-    end
+createSidebarButton("Economy", 2, "104800007143701", loadEconomyPanel)
 end)
 
 --============================================================
