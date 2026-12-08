@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v45 (Anti-Stuck + Fast Queue + Instant Shoot)
+-- AUTO SNIPE v46 (Anti-Stuck + Fast Queue + Accurate Timing)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,12 +3519,12 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 0.8     -- Default jeda (bisa digeser 0.5s - 5.0s)
+local EGG_DELAY          = 2.5     -- DEFAULT DITAIKIN JADI 2.5s BIAR GAK KENA REJECT SERVER
 local STALE_AFTER        = 5.0     -- Antrean > 5 detik dianggap hangus/basi
-local WATCH_INTERVAL     = 0.5     -- Scan berulang (0.5s biar gak kena rate limit)
+local WATCH_INTERVAL     = 0.8     -- Scan berulang (0.8s biar aman)
 local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona baru
-local RETRY_AFTER        = 8       -- Cegah tembak ID yang sama dalam 8 detik
-local SCAN_BURST_DELAYS  = {0, 0.2, 0.5} -- Burst 3x (aman dari limit)
+local RETRY_AFTER        = 6       -- Cegah tembak ID yang sama dalam 6 detik
+local SCAN_BURST_DELAYS  = {0, 0.2, 0.5} -- Burst 3x
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3698,7 +3698,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (SUPER FAST + ANTI STUCK)
+-- LOGIKA PENEMBAKAN (ACCURATE TIMING)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3706,8 +3706,8 @@ local lastProcessTime = 0
 task.spawn(function()
     while true do
         if SNIPE.active and #firingQueue > 0 then
-            local now = tick()
-            -- Cek cooldown
+            local now = os.clock()
+            -- Cek cooldown pake os.clock() biar presisi
             if now - lastProcessTime >= EGG_DELAY then
                 local target = table.remove(firingQueue, 1)
                 inQueue[target.id] = nil
@@ -3721,8 +3721,8 @@ task.spawn(function()
                     if R and hrp then
                         -- TEMBAK INSTAN
                         pcall(function() R.shoot:FireServer(target.id, true) end)
-                        lastShot[target.id] = tick()
-                        lastProcessTime = tick()
+                        lastShot[target.id] = os.clock()
+                        lastProcessTime = os.clock()
                         
                         if R.fx then 
                             task.spawn(function() pcall(function() R.fx:FireServer(hrp.Position) end) end) 
@@ -3753,7 +3753,7 @@ end)
 local function queueAnimal(id, name, directRarity, directZone)
     if inQueue[id] then return end
     local last = lastShot[id]
-    if last and tick() - last < RETRY_AFTER then return end
+    if last and os.clock() - last < RETRY_AFTER then return end
 
     local rar, zoneId = getAnimalInfo(name, directRarity)
     if directZone then zoneId = tonumber(directZone) or directZone end
@@ -3762,7 +3762,7 @@ local function queueAnimal(id, name, directRarity, directZone)
     if not isZoneSelected(zoneId) then return end
 
     -- CLEANUP STALE QUEUE (Biar gak numpuk dan stuck)
-    local now = tick()
+    local now = os.clock()
     local cleanedQueue = {}
     for _, q in ipairs(firingQueue) do
         if now - q.t <= STALE_AFTER then
@@ -3818,10 +3818,10 @@ end
 -- ============================================================
 forceScan = function(minThrottle)
     if not SNIPE.active then return end
-    if tick() < SNIPE.zoneProcessingUntil then return end
+    if os.clock() < SNIPE.zoneProcessingUntil then return end
     minThrottle = minThrottle or 0.1
-    if tick() - lastScan < minThrottle then return end
-    lastScan = tick()
+    if os.clock() - lastScan < minThrottle then return end
+    lastScan = os.clock()
 
     task.spawn(function()
         local RM = getRemotes()
@@ -3878,7 +3878,7 @@ local function startSnipe()
 
     SNIPE.watchLoop = task.spawn(function()
         while SNIPE.active do
-            if tick() >= SNIPE.zoneProcessingUntil then
+            if os.clock() >= SNIPE.zoneProcessingUntil then
                 pcall(function()
                     local RM = getRemotes()
                     if RM and buildZoneArray then
@@ -4034,7 +4034,7 @@ local function loadSniperPanel()
                     task.defer(refreshRarityPopup)
                 end
 
-                local myToken = tick() + ZONE_PROCESS_WAIT
+                local myToken = os.clock() + ZONE_PROCESS_WAIT
                 SNIPE.zoneProcessingUntil = myToken
                 if DEBUG then print(string.format("[ZONE] '%s' toggled | tunggu %.1fs", tostring(zoneName), ZONE_PROCESS_WAIT)) end
 
@@ -4248,7 +4248,7 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
                 descLabel.Text = "Live Scan (repeat)"; descLabel.TextColor3 = Colors.SubText; return
             end
-            if DEBUG then print("[TOGGLE] Auto Snipe ON - burst 3x + repeat 0.5s") end
+            if DEBUG then print("[TOGGLE] Auto Snipe ON - burst 3x + repeat 0.8s") end
         else
             stopSnipe()
             if DEBUG then print("[TOGGLE] Auto Snipe OFF") end
@@ -4285,7 +4285,7 @@ local function loadSniperPanel()
     barBg.Parent = sliderRow
     Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
 
-    local SLIDER_MIN, SLIDER_MAX = 0.5, 5.0
+    local SLIDER_MIN, SLIDER_MAX = 1.0, 5.0
     local barFill = Instance.new("Frame")
     local initPct = math.clamp((EGG_DELAY - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN), 0, 1)
     barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
@@ -4315,7 +4315,7 @@ local function loadSniperPanel()
         EGG_DELAY = newDelay
         speedText.Text = string.format("Jeda: %.1fs", newDelay)
 
-        if newDelay < 1.0 then
+        if newDelay < 2.0 then
             barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
             speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
         else
@@ -4324,7 +4324,7 @@ local function loadSniperPanel()
         end
     end
 
-    if EGG_DELAY < 1.0 then
+    if EGG_DELAY < 2.0 then
         barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
         speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
     end
@@ -4347,7 +4347,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v45 - Anti Stuck + Fast Queue + Instant Shoot")
+print("[SNIPE] v46 - Accurate Timing & Anti Stuck")
 
 end -- InstallSnipe
 InstallSnipe()
