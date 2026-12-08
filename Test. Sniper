@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v52 (SPAM BURST EDITION + Auto TP + Auto Noclip)
+-- AUTO SNIPE v54 (Hybrid Brutal Scanner + Fixed Rarity Sync)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,14 +3519,13 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 0.5     -- Jeda antar hewan (dipercepat karena udah spam)
-local SPAM_AMOUNT        = 15      -- Berapa kali nembak per hewan
-local SPAM_GAP           = 0.01    -- Jeda antar spam (10ms)
+local EGG_DELAY          = 3.0     -- Jeda aman biar server ga nge-reject
 local STALE_AFTER        = 3.0     -- Antrean > 3 detik langsung dibuang
-local WATCH_INTERVAL     = 0.2     -- Scan server
+local WATCH_INTERVAL     = 0.3     -- Scan server
 local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona
 local RETRY_AFTER        = 5       -- Cegah tembak ID yang sama
-local SCAN_BURST_DELAYS  = {0, 0.1, 0.2}
+-- HYBRID BRUTAL SCANNER: Ngebut di awal (0.05, 0.1), stabil di akhir (1.5)
+local SCAN_BURST_DELAYS  = {0, 0.05, 0.1, 0.2, 0.4, 0.7, 1.0, 1.5}
 
 -- ===== TELEPORT CONFIG =====
 local TARGET_POS         = Vector3.new(-2.0, -7.3, 23.4)
@@ -3720,13 +3719,30 @@ local function getAnimalInfo(name, directRarity)
     return "Unknown", nil
 end
 
+-- ============================================================
+-- PERFECT RARITY FILTER
+-- ============================================================
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
     if count == 0 then return true end
     
     local normRar = normalizeRarity(rar)
-    if normRar == "Unknown" then return false end
+    
+    if normRar == "Unknown" then
+        if rar then
+            local rawLower = string.lower(tostring(rar)):gsub("[^a-z0-9]", "")
+            for selRar, isOn in pairs(SNIPE.rarities) do
+                if isOn then
+                    local rawSel = string.lower(tostring(selRar)):gsub("[^a-z0-9]", "")
+                    if rawLower ~= "" and rawSel ~= "" and (rawLower:find(rawSel, 1, true) or rawSel:find(rawLower, 1, true)) then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
     
     for selRar, isOn in pairs(SNIPE.rarities) do
         if isOn then
@@ -3757,7 +3773,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (SPAM BURST MODE)
+-- LOGIKA PENEMBAKAN
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3787,22 +3803,18 @@ task.spawn(function()
                             pcall(function() R.fx:FireServer(hrp.Position) end) 
                         end
                         
-                        -- SPAM BURST LOGIC (Nembak 15x berturut-turut)
-                        task.spawn(function()
-                            for i = 1, SPAM_AMOUNT do
-                                pcall(function() 
-                                    R.shoot:FireServer(target.id, true) 
-                                end)
-                                task.wait(SPAM_GAP)
-                            end
+                        task.wait(0.1)
+                        
+                        pcall(function() 
+                            R.shoot:FireServer(target.id, true) 
                         end)
                         
                         lastShot[target.id] = os.clock()
                         lastProcessTime = os.clock()
 
                         if DEBUG then
-                            print(string.format("[SNIPE] Spam Tembak %s (ID: %s | Spam: %dx)",
-                                tostring(target.name), tostring(target.id), SPAM_AMOUNT))
+                            print(string.format("[SNIPE] Tembak %s (Rarity: %s | Age: %.1fs | ID: %s)",
+                                tostring(target.name), tostring(target.rarity), age, tostring(target.id)))
                         end
                     else
                         table.insert(firingQueue, 1, target)
@@ -3859,17 +3871,33 @@ end
 -- LISTENER SPAWN
 -- ============================================================
 local function extractAnimals(v, depth)
-    if type(v) ~= "table" or depth > 3 then return end
-    local id = v.Id or v.id or v.ID
-    local name = v.Name or v.name or v.AnimalName or v.animalName
-    local rarity = v.Rarity or v.rarity
-    local zone = v.Zone or v.zone or v.ZoneId or v.zoneId
+    if type(v) ~= "table" or depth > 4 then return end
+    
+    local id = v.Id or v.id or v.ID or v.uid or v.UID
+    local name = v.Name or v.name or v.AnimalName or v.animalName or v.PetName
+    local rarity = v.Rarity or v.rarity or v.RarityName
+    local zone = v.Zone or v.zone or v.ZoneId or v.zoneId or v.ZoneName
+
+    if type(v[1]) == "number" or type(v[1]) == "string" then
+        local n = tonumber(v[1])
+        if n then
+            id = id or v[1]
+            name = name or v[2]
+            rarity = rarity or v[3]
+            zone = zone or v[4]
+        end
+    end
 
     if id ~= nil and (type(name) == "string" or type(rarity) == "string") then
         queueAnimal(id, name or "Unknown", rarity, zone)
         return
     end
-    for _, child in pairs(v) do extractAnimals(child, depth + 1) end
+    
+    for _, child in pairs(v) do 
+        if type(child) == "table" then
+            extractAnimals(child, depth + 1) 
+        end
+    end
 end
 
 local function connectSpawn()
@@ -4241,20 +4269,38 @@ local function loadSniperPanel()
                         inQueue = {}
                         lastProcessTime = 0
                         lastScan = 0
+                        SNIPE.zoneProcessingUntil = 0
                         connectSpawn()
+                        
+                        -- DOUBLE BURST SCAN (Pukulan Ganda)
                         task.spawn(function()
+                            -- Pukulan Pertama
                             for _, delay in ipairs(SCAN_BURST_DELAYS) do
                                 if not SNIPE.active then return end
                                 if delay > 0 then task.wait(delay) end
                                 local RM = getRemotes()
                                 if RM and buildZoneArray then
+                                    if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
+                                    pcall(function() RM.watch:FireServer(buildZoneArray()) end)
+                                end
+                            end
+                            
+                            task.wait(0.3) -- Jeda sedikit
+                            
+                            -- Pukulan Kedua (Pastiin data turun)
+                            for _, delay in ipairs(SCAN_BURST_DELAYS) do
+                                if not SNIPE.active then return end
+                                if delay > 0 then task.wait(delay) end
+                                local RM = getRemotes()
+                                if RM and buildZoneArray then
+                                    if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
                                     pcall(function() RM.watch:FireServer(buildZoneArray()) end)
                                 end
                             end
                         end)
                     end
                     
-                    if DEBUG then print(string.format("[RARITY] %s toggled -> instant burst scan", tostring(rar))) end
+                    if DEBUG then print(string.format("[RARITY] %s toggled -> Double Hybrid Burst", tostring(rar))) end
                 end)
             end
         end
@@ -4343,7 +4389,7 @@ local function loadSniperPanel()
 
     local sliderTitle = Instance.new("TextLabel")
     sliderTitle.Size = UDim2.new(1, -20, 0, 16); sliderTitle.Position = UDim2.new(0, 10, 0, 6)
-    sliderTitle.BackgroundTransparency = 1; sliderTitle.Text = "Jeda antar hewan (Spam Mode)"; sliderTitle.TextColor3 = Colors.Text
+    sliderTitle.BackgroundTransparency = 1; sliderTitle.Text = "Sniper delay settings"; sliderTitle.TextColor3 = Colors.Text
     sliderTitle.Font = Enum.Font.GothamMedium; sliderTitle.TextSize = 10; sliderTitle.TextXAlignment = Enum.TextXAlignment.Left
     sliderTitle.Parent = sliderRow
 
@@ -4359,7 +4405,7 @@ local function loadSniperPanel()
     barBg.Parent = sliderRow
     Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
 
-    local SLIDER_MIN, SLIDER_MAX = 0.1, 2.0
+    local SLIDER_MIN, SLIDER_MAX = 2.0, 5.0
     local barFill = Instance.new("Frame")
     local initPct = math.clamp((EGG_DELAY - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN), 0, 1)
     barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
@@ -4388,6 +4434,19 @@ local function loadSniperPanel()
 
         EGG_DELAY = newDelay
         speedText.Text = string.format("Jeda: %.1fs", newDelay)
+
+        if newDelay < 2.5 then
+            barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
+            speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
+        else
+            barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
+            speedText.TextColor3 = Colors.SubText
+        end
+    end
+
+    if EGG_DELAY < 2.5 then
+        barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
+        speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
     end
 
     sliderDragState.applyFn = applyFromX
@@ -4408,7 +4467,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v52 - SPAM BURST EDITION (Rate Limit Bypass)")
+print("[SNIPE] v54 - Hybrid Brutal Scanner (Double Burst)")
 
 end -- InstallSnipe
 InstallSnipe()
