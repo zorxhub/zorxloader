@@ -3506,8 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v62-FIX (Strict Priority Batch + Anti Miss)
--- Hanya 4 patch dari v62 asli — scanner & UI utuh
+-- AUTO SNIPE v55 (Spam Shoot + Hybrid Brutal Scan + Auto TP)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3520,14 +3519,16 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 0.1
-local STALE_AFTER        = 5.0
-local WATCH_INTERVAL     = 0.3
-local ZONE_PROCESS_WAIT  = 2.0
-local RETRY_AFTER        = 5
-local SPAM_AMOUNT        = 2       -- ← PATCH: dari 10 → 2 (hindari re-register)
-local SPAM_GAP           = 0.15    -- ← PATCH: dari 0.01 → 0.15 (server terima, nggak spam)
-local SCAN_BURST_DELAYS  = {0, 0.1, 0.2, 0.4, 0.7, 1.0}
+local EGG_DELAY          = 1.5     -- Dipercepat karena udah di-spam
+local STALE_AFTER        = 3.0     -- Antrean > 3 detik langsung dibuang
+local WATCH_INTERVAL     = 0.3     -- Scan server
+local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona
+local RETRY_AFTER        = 5       -- Cegah tembak ID yang sama
+local SPAM_AMOUNT        = 15      -- Berapa kali tembak per hewan
+local SPAM_GAP           = 0.01    -- Jeda antar spam (10ms)
+
+-- HYBRID BRUTAL SCANNER
+local SCAN_BURST_DELAYS  = {0, 0.05, 0.1, 0.2, 0.4, 0.7, 1.0, 1.5}
 
 -- ===== TELEPORT CONFIG =====
 local TARGET_POS         = Vector3.new(-2.0, -7.3, 23.4)
@@ -3588,6 +3589,25 @@ local function revertTeleport()
         hrp.CFrame = SAVED_POSITION
     end
 end
+
+-- ============================================================
+-- SLIDER STATE
+-- ============================================================
+local sliderDragState = { active = false, applyFn = nil }
+
+RunService.RenderStepped:Connect(function()
+    local st = sliderDragState
+    if st.active and st.applyFn then
+        pcall(st.applyFn, UserInputService:GetMouseLocation().X)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        sliderDragState.active = false
+    end
+end)
 
 -- ============================================================
 -- REMOTES
@@ -3687,6 +3707,14 @@ local function getAnimalInfo(name, directRarity)
             local rar = ANIMAL_RARITY_MAP[cName]
             local zone = ANIMAL_ZONE_MAP[cName]
             if rar then return rar, zone end
+
+            local bestKey
+            for k in pairs(ANIMAL_RARITY_MAP) do
+                if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then bestKey = k end
+            end
+            if bestKey then
+                return ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey]
+            end
         end
     end
 
@@ -3694,13 +3722,30 @@ local function getAnimalInfo(name, directRarity)
     return "Unknown", nil
 end
 
+-- ============================================================
+-- PERFECT RARITY FILTER
+-- ============================================================
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
     if count == 0 then return true end
     
     local normRar = normalizeRarity(rar)
-    if normRar == "Unknown" then return false end
+    
+    if normRar == "Unknown" then
+        if rar then
+            local rawLower = string.lower(tostring(rar)):gsub("[^a-z0-9]", "")
+            for selRar, isOn in pairs(SNIPE.rarities) do
+                if isOn then
+                    local rawSel = string.lower(tostring(selRar)):gsub("[^a-z0-9]", "")
+                    if rawLower ~= "" and rawSel ~= "" and (rawLower:find(rawSel, 1, true) or rawSel:find(rawLower, 1, true)) then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
     
     for selRar, isOn in pairs(SNIPE.rarities) do
         if isOn then
@@ -3717,7 +3762,7 @@ local function isZoneSelected(zoneId)
     local hasZones = false
     for _, isSel in pairs(selectedZones) do if isSel then hasZones = true; break end end
     if not hasZones then return true end
-    if zoneId == nil then return false end   -- ← PATCH: dari true → false (fix Robot City nyangkut)
+    if zoneId == nil then return true end
     local zoneName = ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
     return (selectedZones["Zona " .. tostring(zoneId)] == true)
         or (zoneName ~= nil and selectedZones[zoneName] == true)
@@ -3731,31 +3776,16 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (STRICT PRIORITY)
+-- LOGIKA PENEMBAKAN (SPAM SHOOT)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
-local lastCleanup = 0
 
 task.spawn(function()
     while true do
         if SNIPE.active and #firingQueue > 0 then
             local now = os.clock()
-
-            -- ← PATCH: RE-SORT tiap tick, biar hewan high-rarity baru langsung naik
-            table.sort(firingQueue, function(a, b)
-                if a.rank ~= b.rank then return a.rank > b.rank end
-                return a.t < b.t
-            end)
-
-            -- ← PATCH: cleanup lastShot tiap 5s, biar hewan common nggak nyangkut
-            if now - lastCleanup > 5 then
-                for id, t in pairs(lastShot) do
-                    if now - t > RETRY_AFTER * 2 then lastShot[id] = nil end
-                end
-                lastCleanup = now
-            end
-
+            
             if now - lastProcessTime >= EGG_DELAY then
                 local target = table.remove(firingQueue, 1)
                 inQueue[target.id] = nil
@@ -3767,6 +3797,7 @@ task.spawn(function()
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
                     if R and hrp then
+                        
                         if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
                             hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
                         end
@@ -3775,12 +3806,13 @@ task.spawn(function()
                             pcall(function() R.fx:FireServer(hrp.Position) end) 
                         end
                         
+                        -- SPAM SHOOT LOGIC (15x tembakan)
                         task.spawn(function()
                             for i = 1, SPAM_AMOUNT do
                                 pcall(function() 
                                     R.shoot:FireServer(target.id, true) 
                                 end)
-                                if i < SPAM_AMOUNT then task.wait(SPAM_GAP) end
+                                task.wait(SPAM_GAP)
                             end
                         end)
                         
@@ -3788,13 +3820,18 @@ task.spawn(function()
                         lastProcessTime = os.clock()
 
                         if DEBUG then
-                            print(string.format("[SNIPER] %s | %s | ID: %s", 
-                                tostring(target.name), tostring(target.rarity), tostring(target.id)))
+                            print(string.format("[SNIPE] Spam Shoot %s (Rarity: %s | ID: %s) | Spam: %dx",
+                                tostring(target.name), tostring(target.rarity), tostring(target.id), SPAM_AMOUNT))
                         end
                     else
                         table.insert(firingQueue, 1, target)
                         inQueue[target.id] = true
                         task.wait(0.1)
+                    end
+                else
+                    if DEBUG then
+                        local reason = (age > STALE_AFTER) and "Basi (>3s)" or "Filter berubah"
+                        print(string.format("[SNIPE] Skip %s (%s)", tostring(target.name), reason))
                     end
                 end
             end
@@ -3918,10 +3955,8 @@ local function stopSnipe()
     SNIPE.active = false
     firingQueue = {}
     inQueue = {}
-    lastShot = {}     -- ← PATCH: reset lastShot biar hewan common nggak nyangkut
     SNIPE.zoneProcessingUntil = 0
     lastProcessTime = 0
-    lastCleanup = 0
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
     SNIPE.connectedSpawn = nil
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
@@ -3969,9 +4004,12 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI (identik v62 lu)
+-- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
+    sliderDragState.active = false
+    sliderDragState.applyFn = nil
+
     clearContent()
     local order = 1
     local zPopupVisible, rPopupVisible = false, false
@@ -4108,13 +4146,15 @@ local function loadSniperPanel()
 
                 local myToken = os.clock() + ZONE_PROCESS_WAIT
                 SNIPE.zoneProcessingUntil = myToken
-                
+                if DEBUG then print(string.format("[ZONE] '%s' toggled | tunggu %.1fs", tostring(zoneName), ZONE_PROCESS_WAIT)) end
+
                 task.spawn(function()
                     task.wait(ZONE_PROCESS_WAIT)
                     if SNIPE.zoneProcessingUntil ~= myToken then return end
                     SNIPE.zoneProcessingUntil = 0
                     lastScan = 0
                     forceScan(0)
+                    if DEBUG then print("[ZONE] Scan ulang setelah proses (fast)") end
                 end)
             end)
         end
@@ -4196,21 +4236,8 @@ local function loadSniperPanel()
     end
 
     local function updateRarityDisplay()
-        local selectedList = {}
-        for selRar, isOn in pairs(SNIPE.rarities) do
-            if isOn and type(selRar) == "string" then
-                table.insert(selectedList, selRar)
-            end
-        end
-        
-        local count = #selectedList
-        if count == 0 then
-            rBox.Text = "Select Rarity"
-        elseif count == 1 then
-            rBox.Text = selectedList[1]
-        else
-            rBox.Text = tostring(count) .. " Rarity Selected"
-        end
+        local count = 0; for _, sel in pairs(SNIPE.rarities) do if sel then count += 1 end end
+        rBox.Text = (count == 0) and "Select Rarity" or (tostring(count) .. " Rarity Selected")
     end
 
     local function applyRarityStyle(btn, rar)
@@ -4251,7 +4278,20 @@ local function loadSniperPanel()
                         lastScan = 0
                         SNIPE.zoneProcessingUntil = 0
                         connectSpawn()
+                        
                         task.spawn(function()
+                            for _, delay in ipairs(SCAN_BURST_DELAYS) do
+                                if not SNIPE.active then return end
+                                if delay > 0 then task.wait(delay) end
+                                local RM = getRemotes()
+                                if RM and buildZoneArray then
+                                    if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
+                                    pcall(function() RM.watch:FireServer(buildZoneArray()) end)
+                                end
+                            end
+                            
+                            task.wait(0.3)
+                            
                             for _, delay in ipairs(SCAN_BURST_DELAYS) do
                                 if not SNIPE.active then return end
                                 if delay > 0 then task.wait(delay) end
@@ -4263,6 +4303,8 @@ local function loadSniperPanel()
                             end
                         end)
                     end
+                    
+                    if DEBUG then print(string.format("[RARITY] %s toggled -> Hybrid Brutal Scan", tostring(rar))) end
                 end)
             end
         end
@@ -4307,7 +4349,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Strict Priority (High Tier First)"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Instant Snipe"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4328,20 +4370,108 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Strict Priority (High Tier First)"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Live Scan (repeat)"; descLabel.TextColor3 = Colors.SubText; return
             end
+            if DEBUG then print("[TOGGLE] Auto Snipe ON - Teleported to target zone") end
         else
             stopSnipe()
+            if DEBUG then print("[TOGGLE] Auto Snipe OFF - Returned to original position") end
         end
         toggle.Text = isOn and "✓" or ""
         toggle.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
         toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     end)
 
+    -- ===== SLIDER KECEPATAN =====
+    local sliderRow = Instance.new("Frame")
+    sliderRow.Size = UDim2.new(1, -10, 0, 46); sliderRow.BackgroundColor3 = Colors.Slot
+    sliderRow.BorderSizePixel = 0; sliderRow.LayoutOrder = order; order += 1; sliderRow.Parent = Scroll
+    Instance.new("UICorner", sliderRow).CornerRadius = UDim.new(0, 8)
+    local sliderStroke = Instance.new("UIStroke", sliderRow); sliderStroke.Color = ThemeColors[ActiveTheme].border
+    sliderStroke.Thickness = 1; sliderStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; sliderStroke.Parent = sliderRow
+    if registerBorder then registerBorder(sliderStroke) end
+
+    local sliderTitle = Instance.new("TextLabel")
+    sliderTitle.Size = UDim2.new(1, -20, 0, 16); sliderTitle.Position = UDim2.new(0, 10, 0, 6)
+    sliderTitle.BackgroundTransparency = 1; sliderTitle.Text = "Sniper delay settings"; sliderTitle.TextColor3 = Colors.Text
+    sliderTitle.Font = Enum.Font.GothamMedium; sliderTitle.TextSize = 10; sliderTitle.TextXAlignment = Enum.TextXAlignment.Left
+    sliderTitle.Parent = sliderRow
+
+    local speedText = Instance.new("TextLabel")
+    speedText.Size = UDim2.new(0, 100, 0, 16); speedText.Position = UDim2.new(1, -110, 0, 6)
+    speedText.BackgroundTransparency = 1; speedText.Text = string.format("Jeda: %.1fs", EGG_DELAY); speedText.TextColor3 = Colors.SubText
+    speedText.Font = Enum.Font.Gotham; speedText.TextSize = 10; speedText.TextXAlignment = Enum.TextXAlignment.Right
+    speedText.Parent = sliderRow
+
+    local barBg = Instance.new("Frame")
+    barBg.Size = UDim2.new(1, -20, 0, 8); barBg.Position = UDim2.new(0, 10, 0, 28)
+    barBg.BackgroundColor3 = Color3.fromRGB(30, 30, 38); barBg.BorderSizePixel = 0
+    barBg.Parent = sliderRow
+    Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
+
+    local SLIDER_MIN, SLIDER_MAX = 0.5, 5.0
+    local barFill = Instance.new("Frame")
+    local initPct = math.clamp((EGG_DELAY - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN), 0, 1)
+    barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
+    barFill.BorderSizePixel = 0; barFill.Parent = barBg
+    Instance.new("UICorner", barFill).CornerRadius = UDim.new(0, 4)
+
+    local knob = Instance.new("TextButton")
+    knob.Size = UDim2.new(0, 16, 0, 16); knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.Position = UDim2.new(initPct, 0, 0.5, 0); knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0; knob.Text = ""; knob.AutoButtonColor = false
+    knob.Parent = barBg
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local function applyFromX(mouseX)
+        if not barBg.Parent then return end
+        local barAbsX = barBg.AbsolutePosition.X
+        local barWidth = barBg.AbsoluteSize.X
+        if barWidth <= 0 then return end
+        local pct = math.clamp((mouseX - barAbsX) / barWidth, 0, 1)
+
+        knob.Position = UDim2.new(pct, 0, 0.5, 0)
+        barFill.Size = UDim2.new(pct, 0, 1, 0)
+
+        local newDelay = SLIDER_MIN + (SLIDER_MAX - SLIDER_MIN) * pct
+        newDelay = math.floor(newDelay * 10 + 0.5) / 10
+
+        EGG_DELAY = newDelay
+        speedText.Text = string.format("Jeda: %.1fs", newDelay)
+
+        if newDelay < 1.5 then
+            barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
+            speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
+        else
+            barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
+            speedText.TextColor3 = Colors.SubText
+        end
+    end
+
+    if EGG_DELAY < 1.5 then
+        barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
+        speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
+    end
+
+    sliderDragState.applyFn = applyFromX
+
+    knob.MouseButton1Down:Connect(function()
+        sliderDragState.active = true
+        applyFromX(UserInputService:GetMouseLocation().X)
+    end)
+
+    barBg.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            sliderDragState.active = true
+            applyFromX(UserInputService:GetMouseLocation().X)
+        end
+    end)
+
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPER] v62-FIX — Priority re-sort + nil zone strict + anti-lock spam")
+print("[SNIPE] v55 - Spam Shoot Edition (No More Miss)")
 
 end -- InstallSnipe
 InstallSnipe()
