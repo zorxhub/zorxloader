@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v56 (Auto Speed + Clean Logs + Auto TP)
+-- AUTO SNIPE v58 (Zero Delay + Priority Queue + Spam Shoot)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3517,16 +3517,16 @@ local UserInputService = game:GetService("UserInputService")
 
 selectedZones = selectedZones or {}
 
--- ===== PENGATURAN (OTOMATIS) =====
+-- ===== PENGATURAN (SUPER CEPAT) =====
 local DEBUG              = true
-local EGG_DELAY          = 2.5     -- DIKUNCI MATI DI 2.5s (Aman dari server)
-local STALE_AFTER        = 3.0     
+local EGG_DELAY          = 0.2     -- Dikunci 0.2s, langsung tembak secepat mungkin
+local STALE_AFTER        = 5.0     -- Antrean 5 detik (buat jaga-jaga)
 local WATCH_INTERVAL     = 0.3     
 local ZONE_PROCESS_WAIT  = 2.0     
 local RETRY_AFTER        = 5       
-local SPAM_AMOUNT        = 10      -- Diturunin jadi 10x biar aman
-local SPAM_GAP           = 0.02    
-local SCAN_BURST_DELAYS  = {0, 0.2, 0.5} 
+local SPAM_AMOUNT        = 10      -- Spam 10x biar server ga bisa nolak
+local SPAM_GAP           = 0.01    -- Jeda spam 10ms (Super cepat)
+local SCAN_BURST_DELAYS  = {0, 0.1, 0.2, 0.4, 0.7, 1.0} 
 
 -- ===== TELEPORT CONFIG =====
 local TARGET_POS         = Vector3.new(-2.0, -7.3, 23.4)
@@ -3752,7 +3752,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (SPAM SHOOT)
+-- LOGIKA PENEMBAKAN (ZERO DELAY + SPAM)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3782,7 +3782,7 @@ task.spawn(function()
                             pcall(function() R.fx:FireServer(hrp.Position) end) 
                         end
                         
-                        -- SPAM SHOOT LOGIC (Clean Print)
+                        -- SPAM SHOOT (Langsung hajar)
                         task.spawn(function()
                             for i = 1, SPAM_AMOUNT do
                                 pcall(function() 
@@ -3795,7 +3795,6 @@ task.spawn(function()
                         lastShot[target.id] = os.clock()
                         lastProcessTime = os.clock()
 
-                        -- DEBUG SIMPEL (Sesuai Request)
                         if DEBUG then
                             print(string.format("[SNIPER] %s | %s | ID: %s", 
                                 tostring(target.name), tostring(target.rarity), tostring(target.id)))
@@ -3840,6 +3839,7 @@ local function queueAnimal(id, name, directRarity, directZone)
         rank = RARITY_RANK[rar] or 0, t = now
     })
     
+    -- PRIORITAS TERTINGGI DI ATAS
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
@@ -4301,7 +4301,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Auto Speed (2.5s)"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Zero Delay (0.2s)"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4322,7 +4322,7 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Auto Speed (2.5s)"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Zero Delay (0.2s)"; descLabel.TextColor3 = Colors.SubText; return
             end
         else
             stopSnipe()
@@ -4335,7 +4335,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPER] Auto Speed Loaded")
+print("[SNIPER] v58 - Zero Delay Activated")
 
 end -- InstallSnipe
 InstallSnipe()
