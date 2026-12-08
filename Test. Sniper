@@ -3506,7 +3506,8 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v62 (Strict Priority Batch + Anti Miss)
+-- AUTO SNIPE v62-FIX (Strict Priority Batch + Anti Miss)
+-- Hanya 4 patch dari v62 asli — scanner & UI utuh
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,14 +3520,14 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 0.1     -- Jeda sangat singkat antar hewan
-local STALE_AFTER        = 5.0     -- Antrean 5 detik
-local WATCH_INTERVAL     = 0.3     
-local ZONE_PROCESS_WAIT  = 2.0     
-local RETRY_AFTER        = 5       
-local SPAM_AMOUNT        = 10      -- Spam 10x
-local SPAM_GAP           = 0.01    
-local SCAN_BURST_DELAYS  = {0, 0.1, 0.2, 0.4, 0.7, 1.0} 
+local EGG_DELAY          = 0.1
+local STALE_AFTER        = 5.0
+local WATCH_INTERVAL     = 0.3
+local ZONE_PROCESS_WAIT  = 2.0
+local RETRY_AFTER        = 5
+local SPAM_AMOUNT        = 2       -- ← PATCH: dari 10 → 2 (hindari re-register)
+local SPAM_GAP           = 0.15    -- ← PATCH: dari 0.01 → 0.15 (server terima, nggak spam)
+local SCAN_BURST_DELAYS  = {0, 0.1, 0.2, 0.4, 0.7, 1.0}
 
 -- ===== TELEPORT CONFIG =====
 local TARGET_POS         = Vector3.new(-2.0, -7.3, 23.4)
@@ -3716,7 +3717,7 @@ local function isZoneSelected(zoneId)
     local hasZones = false
     for _, isSel in pairs(selectedZones) do if isSel then hasZones = true; break end end
     if not hasZones then return true end
-    if zoneId == nil then return true end
+    if zoneId == nil then return false end   -- ← PATCH: dari true → false (fix Robot City nyangkut)
     local zoneName = ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
     return (selectedZones["Zona " .. tostring(zoneId)] == true)
         or (zoneName ~= nil and selectedZones[zoneName] == true)
@@ -3734,12 +3735,27 @@ local forceScan
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
+local lastCleanup = 0
 
 task.spawn(function()
     while true do
         if SNIPE.active and #firingQueue > 0 then
             local now = os.clock()
-            
+
+            -- ← PATCH: RE-SORT tiap tick, biar hewan high-rarity baru langsung naik
+            table.sort(firingQueue, function(a, b)
+                if a.rank ~= b.rank then return a.rank > b.rank end
+                return a.t < b.t
+            end)
+
+            -- ← PATCH: cleanup lastShot tiap 5s, biar hewan common nggak nyangkut
+            if now - lastCleanup > 5 then
+                for id, t in pairs(lastShot) do
+                    if now - t > RETRY_AFTER * 2 then lastShot[id] = nil end
+                end
+                lastCleanup = now
+            end
+
             if now - lastProcessTime >= EGG_DELAY then
                 local target = table.remove(firingQueue, 1)
                 inQueue[target.id] = nil
@@ -3759,13 +3775,12 @@ task.spawn(function()
                             pcall(function() R.fx:FireServer(hrp.Position) end) 
                         end
                         
-                        -- SPAM SHOOT
                         task.spawn(function()
                             for i = 1, SPAM_AMOUNT do
                                 pcall(function() 
                                     R.shoot:FireServer(target.id, true) 
                                 end)
-                                task.wait(SPAM_GAP)
+                                if i < SPAM_AMOUNT then task.wait(SPAM_GAP) end
                             end
                         end)
                         
@@ -3816,7 +3831,6 @@ local function queueAnimal(id, name, directRarity, directZone)
         rank = RARITY_RANK[rar] or 0, t = now
     })
     
-    -- SORTIR DARI RARITY TERTINGGI (DIVINE) KE TERENDAH
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
@@ -3904,8 +3918,10 @@ local function stopSnipe()
     SNIPE.active = false
     firingQueue = {}
     inQueue = {}
+    lastShot = {}     -- ← PATCH: reset lastShot biar hewan common nggak nyangkut
     SNIPE.zoneProcessingUntil = 0
     lastProcessTime = 0
+    lastCleanup = 0
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
     SNIPE.connectedSpawn = nil
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
@@ -3953,7 +3969,7 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI
+-- PANEL UI (identik v62 lu)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -4325,7 +4341,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPER] v62 - Strict Priority Batch")
+print("[SNIPER] v62-FIX — Priority re-sort + nil zone strict + anti-lock spam")
 
 end -- InstallSnipe
 InstallSnipe()
