@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v56 (Auto Speed + Clean Logs + Auto TP)
+-- AUTO SNIPE v57 (Priority Rarity + Batch Spawn + Preempt)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,14 +3519,15 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN (OTOMATIS) =====
 local DEBUG              = true
-local EGG_DELAY          = 2.5     -- DIKUNCI MATI DI 2.5s (Aman dari server)
-local STALE_AFTER        = 3.0     
-local WATCH_INTERVAL     = 0.3     
-local ZONE_PROCESS_WAIT  = 2.0     
-local RETRY_AFTER        = 5       
-local SPAM_AMOUNT        = 10      -- Diturunin jadi 10x biar aman
-local SPAM_GAP           = 0.02    
-local SCAN_BURST_DELAYS  = {0, 0.2, 0.5} 
+local EGG_DELAY          = 2.0     -- [FIX v57] diturunkan dari 2.5 → 2.0
+local STALE_AFTER        = 5.0     -- [FIX v57] dinaikkan dari 3.0 → 5.0
+local WATCH_INTERVAL     = 0.3
+local ZONE_PROCESS_WAIT  = 2.0
+local RETRY_AFTER        = 5
+local SPAM_AMOUNT        = 10
+local SPAM_GAP           = 0.02
+local SCAN_BURST_DELAYS  = {0, 0.2, 0.5}
+local PREEMPT_GAP        = 0.35    -- [FIX v57] minimal gap sebelum preempt boleh nembak
 
 -- ===== TELEPORT CONFIG =====
 local TARGET_POS         = Vector3.new(-2.0, -7.3, 23.4)
@@ -3680,6 +3681,19 @@ for zoneId, zone in pairs(ZONE_DATA) do
 end
 
 local function getAnimalInfo(name, directRarity)
+    -- [FIX v57] Kalau directRarity jelas, prioritas normalize dulu
+    if directRarity then
+        local norm = normalizeRarity(directRarity)
+        if norm ~= "Unknown" then
+            local zoneId = nil
+            if name and type(name) == "string" and name ~= "" then
+                local cName = cleanName(name)
+                zoneId = ANIMAL_ZONE_MAP[cName]
+            end
+            return norm, zoneId
+        end
+    end
+
     if name and type(name) == "string" and name ~= "" and name ~= "Unknown" then
         local cName = cleanName(name)
         if cName ~= "" then
@@ -3705,9 +3719,9 @@ local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
     if count == 0 then return true end
-    
+
     local normRar = normalizeRarity(rar)
-    
+
     if normRar == "Unknown" then
         if rar then
             local rawLower = string.lower(tostring(rar)):gsub("[^a-z0-9]", "")
@@ -3722,12 +3736,12 @@ local function isRaritySelected(rar)
         end
         return false
     end
-    
+
     for selRar, isOn in pairs(SNIPE.rarities) do
         if isOn then
             local normSel = normalizeRarity(selRar)
-            if normSel == normRar then 
-                return true 
+            if normSel == normRar then
+                return true
             end
         end
     end
@@ -3752,17 +3766,33 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (SPAM SHOOT)
+-- LOGIKA PENEMBAKAN (SPAM SHOOT) + PREEMPT
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
+local isProcessing = false   -- [FIX v57] guard supaya tidak dobel proses
 
 task.spawn(function()
     while true do
-        if SNIPE.active and #firingQueue > 0 then
+        if SNIPE.active and #firingQueue > 0 and not isProcessing then
             local now = os.clock()
-            
-            if now - lastProcessTime >= EGG_DELAY then
+            local head = firingQueue[1]
+
+            -- [FIX v57] PREEMPT: kalau ada target rank lebih tinggi yang baru masuk,
+            -- dan sudah lewat PREEMPT_GAP dari shot terakhir, langsung ambil head baru.
+            local canProcess = (now - lastProcessTime >= EGG_DELAY)
+
+            if not canProcess and head and (now - lastProcessTime >= PREEMPT_GAP) then
+                -- cek apakah ada target rank lebih tinggi di belakang yang lebih urgent
+                -- (sebenarnya head sudah yang tertinggi karena sort, jadi preempt hanya
+                --  berguna kalau head baru masuk saat kita masih "cooldown" EGG_DELAY)
+                if head.rank >= (RARITY_RANK.Secret or 7) then
+                    canProcess = true   -- rank tinggi boleh preempt cooldown
+                end
+            end
+
+            if canProcess then
+                isProcessing = true
                 local target = table.remove(firingQueue, 1)
                 inQueue[target.id] = nil
                 local age = now - target.t
@@ -3773,32 +3803,29 @@ task.spawn(function()
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
                     if R and hrp then
-                        
                         if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
                             hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
                         end
-                        
-                        if R.fx then 
-                            pcall(function() R.fx:FireServer(hrp.Position) end) 
+
+                        if R.fx then
+                            pcall(function() R.fx:FireServer(hrp.Position) end)
                         end
-                        
-                        -- SPAM SHOOT LOGIC (Clean Print)
+
                         task.spawn(function()
                             for i = 1, SPAM_AMOUNT do
-                                pcall(function() 
-                                    R.shoot:FireServer(target.id, true) 
+                                pcall(function()
+                                    R.shoot:FireServer(target.id, true)
                                 end)
                                 task.wait(SPAM_GAP)
                             end
                         end)
-                        
+
                         lastShot[target.id] = os.clock()
                         lastProcessTime = os.clock()
 
-                        -- DEBUG SIMPEL (Sesuai Request)
                         if DEBUG then
-                            print(string.format("[SNIPER] %s | %s | ID: %s", 
-                                tostring(target.name), tostring(target.rarity), tostring(target.id)))
+                            print(string.format("[SNIPER] %s | %s | ID: %s | rank=%d",
+                                tostring(target.name), tostring(target.rarity), tostring(target.id), target.rank))
                         end
                     else
                         table.insert(firingQueue, 1, target)
@@ -3806,6 +3833,7 @@ task.spawn(function()
                         task.wait(0.1)
                     end
                 end
+                isProcessing = false
             end
         end
         task.wait(0.01)
@@ -3819,6 +3847,15 @@ local function queueAnimal(id, name, directRarity, directZone)
 
     local rar, zoneId = getAnimalInfo(name, directRarity)
     if directZone then zoneId = tonumber(directZone) or directZone end
+
+    -- [FIX v57] fallback: kalau rarity Unknown, coba lookup dari nama hewan
+    if (rar == "Unknown" or not rar) and name then
+        local cName = cleanName(name)
+        if ANIMAL_RARITY_MAP[cName] then
+            rar = ANIMAL_RARITY_MAP[cName]
+            zoneId = zoneId or ANIMAL_ZONE_MAP[cName]
+        end
+    end
 
     if not isRaritySelected(rar) then return end
     if not isZoneSelected(zoneId) then return end
@@ -3834,16 +3871,28 @@ local function queueAnimal(id, name, directRarity, directZone)
     end
     firingQueue = cleanedQueue
 
+    local rank = RARITY_RANK[normalizeRarity(rar)] or 0
+
     inQueue[id] = true
     table.insert(firingQueue, {
         id = id, name = name, rarity = rar, zoneId = zoneId,
-        rank = RARITY_RANK[rar] or 0, t = now
+        rank = rank, t = now
     })
-    
+
+    -- [FIX v57] sort ulang tiap insert, prioritas rank tertinggi, lalu yang paling lama
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
     end)
+
+    -- [FIX v57] kalau target baru rank-nya lebih tinggi dari shot terakhir,
+    -- reset timer agar bisa langsung/preempt
+    if rank >= (RARITY_RANK.Secret or 7) then
+        -- hanya preempt kalau sudah lewat PREEMPT_GAP
+        if os.clock() - lastProcessTime >= PREEMPT_GAP then
+            lastProcessTime = 0
+        end
+    end
 end
 
 -- ============================================================
@@ -3851,7 +3900,7 @@ end
 -- ============================================================
 local function extractAnimals(v, depth)
     if type(v) ~= "table" or depth > 4 then return end
-    
+
     local id = v.Id or v.id or v.ID or v.uid or v.UID
     local name = v.Name or v.name or v.AnimalName or v.animalName or v.PetName
     local rarity = v.Rarity or v.rarity or v.RarityName
@@ -3867,14 +3916,14 @@ local function extractAnimals(v, depth)
         end
     end
 
+    -- [FIX v57] jangan return, lanjut scan child lain supaya batch spawn tidak hilang
     if id ~= nil and (type(name) == "string" or type(rarity) == "string") then
         queueAnimal(id, name or "Unknown", rarity, zone)
-        return
     end
-    
-    for _, child in pairs(v) do 
+
+    for _, child in pairs(v) do
         if type(child) == "table" then
-            extractAnimals(child, depth + 1) 
+            extractAnimals(child, depth + 1)
         end
     end
 end
@@ -3927,12 +3976,13 @@ local function stopSnipe()
     SNIPE.active = false
     firingQueue = {}
     inQueue = {}
+    isProcessing = false
     SNIPE.zoneProcessingUntil = 0
     lastProcessTime = 0
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
     SNIPE.connectedSpawn = nil
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
-    
+
     revertTeleport()
 end
 
@@ -3976,7 +4026,7 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI
+-- PANEL UI (tidak berubah dari v56, hanya label desc)
 -- ============================================================
 local function loadSniperPanel()
     clearContent()
@@ -4115,7 +4165,7 @@ local function loadSniperPanel()
 
                 local myToken = os.clock() + ZONE_PROCESS_WAIT
                 SNIPE.zoneProcessingUntil = myToken
-                
+
                 task.spawn(function()
                     task.wait(ZONE_PROCESS_WAIT)
                     if SNIPE.zoneProcessingUntil ~= myToken then return end
@@ -4237,7 +4287,7 @@ local function loadSniperPanel()
                     for _, btn in ipairs(cachedRarityButtons) do
                         applyRarityStyle(btn, btn:GetAttribute("RarityName"))
                     end
-                    
+
                     if SNIPE.active then
                         firingQueue = {}
                         inQueue = {}
@@ -4301,7 +4351,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Auto Speed (2.5s)"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Priority Rarity • Auto Speed"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4322,7 +4372,7 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Auto Speed (2.5s)"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Priority Rarity • Auto Speed"; descLabel.TextColor3 = Colors.SubText; return
             end
         else
             stopSnipe()
@@ -4335,7 +4385,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPER] Auto Speed Loaded")
+print("[SNIPER] v57 Priority Rarity Loaded")
 
 end -- InstallSnipe
 InstallSnipe()
