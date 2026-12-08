@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v49 (Auto Teleport + Noclip + Platform + Batch Burst)
+-- AUTO SNIPE v51 (Anti-Miss Total + Server Synced + Auto TP)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,13 +3519,12 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 2.5     -- Jeda normal (kalau spawn sendirian)
-local BURST_DELAY        = 0.15    -- Jeda super cepat (kalau spawn barengan)
-local STALE_AFTER        = 2.5     -- Antrean > 2.5 detik langsung dibuang
-local WATCH_INTERVAL     = 0.2     -- Scan super cepat
-local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona baru
-local RETRY_AFTER        = 3       -- Cegah tembak ID yang sama dalam 3 detik
-local SCAN_BURST_DELAYS  = {0, 0.1, 0.2}
+local EGG_DELAY          = 3.0     -- Jeda aman biar server ga nge-reject
+local STALE_AFTER        = 3.0     -- Antrean > 3 detik langsung dibuang
+local WATCH_INTERVAL     = 0.3     -- Scan server
+local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona
+local RETRY_AFTER        = 5       -- Cegah tembak ID yang sama
+local SCAN_BURST_DELAYS  = {0, 0.2, 0.5}
 
 -- ===== TELEPORT CONFIG =====
 local TARGET_POS         = Vector3.new(-2.0, -7.3, 23.4)
@@ -3548,13 +3547,9 @@ local function applyTeleport()
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
 
-    -- Simpan posisi awal
     SAVED_POSITION = hrp.CFrame
-
-    -- TP ke lokasi farming
     hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
 
-    -- Bikin Platform Anti-Void
     if PLATFORM_PART then PLATFORM_PART:Destroy() end
     PLATFORM_PART = Instance.new("Part")
     PLATFORM_PART.Name = "AntiVoidPlatform"
@@ -3565,7 +3560,6 @@ local function applyTeleport()
     PLATFORM_PART.Transparency = 1
     PLATFORM_PART.Parent = workspace
 
-    -- Noclip
     isNoclipActive = true
     if noclipConnection then noclipConnection:Disconnect() end
     noclipConnection = RunService.Stepped:Connect(function()
@@ -3729,12 +3723,15 @@ local function isRaritySelected(rar)
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
     if count == 0 then return true end
     
-    local rarLower = string.lower(tostring(rar or "Unknown")):gsub("%s+", "")
-    if rarLower == "" or rarLower == "unknown" then return false end
+    local normRar = normalizeRarity(rar)
+    if normRar == "Unknown" then return false end
     
     for selRar, isOn in pairs(SNIPE.rarities) do
-        if isOn and string.lower(tostring(selRar)):gsub("%s+", "") == rarLower then 
-            return true 
+        if isOn then
+            local normSel = normalizeRarity(selRar)
+            if normSel == normRar then 
+                return true 
+            end
         end
     end
     return false
@@ -3758,7 +3755,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (BATCH BURST MODE)
+-- LOGIKA PENEMBAKAN (ANTI-MISS TOTAL)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3767,21 +3764,9 @@ task.spawn(function()
     while true do
         if SNIPE.active and #firingQueue > 0 then
             local now = os.clock()
-            local currentTarget = firingQueue[1]
             
-            -- CEK APAKAH HEWAN SPAWN BARENGAN (BATCH)
-            local isBatch = false
-            if #firingQueue > 1 then
-                local nextTarget = firingQueue[2]
-                if math.abs(currentTarget.t - nextTarget.t) <= 0.5 then
-                    isBatch = true
-                end
-            end
-            
-            -- Tentukan Delay: Kalau Batch pakai BURST_DELAY, kalau enggak pakai EGG_DELAY
-            local requiredDelay = isBatch and BURST_DELAY or EGG_DELAY
-
-            if now - lastProcessTime >= requiredDelay then
+            -- Pakai EGG_DELAY buat SEMUA tembakan. Gak ada yg namanya Batch Burst (Biar server terima)
+            if now - lastProcessTime >= EGG_DELAY then
                 local target = table.remove(firingQueue, 1)
                 inQueue[target.id] = nil
                 local age = now - target.t
@@ -3793,24 +3778,30 @@ task.spawn(function()
 
                     if R and hrp then
                         
-                        -- FIX: Kalau posisi lu geser dari platform (kena physics), TP balik ke atas platform
+                        -- Cek posisi
                         if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
                             hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
                         end
                         
-                        -- TEMBAK INSTAN
-                        pcall(function() R.shoot:FireServer(target.id, true) end)
+                        -- 1. Tembak FX dulu
+                        if R.fx then 
+                            pcall(function() R.fx:FireServer(hrp.Position) end) 
+                        end
+                        
+                        -- 2. Kasih jeda sedikit biar server sempet proses FX
+                        task.wait(0.1)
+                        
+                        -- 3. Tembak Remote Shoot
+                        pcall(function() 
+                            R.shoot:FireServer(target.id, true) 
+                        end)
+                        
                         lastShot[target.id] = os.clock()
                         lastProcessTime = os.clock()
-                        
-                        if R.fx then 
-                            task.spawn(function() pcall(function() R.fx:FireServer(hrp.Position) end) end) 
-                        end
 
                         if DEBUG then
-                            local batchTxt = isBatch and " [BATCH BURST!]" or ""
-                            print(string.format("[SNIPE] Tembak %s (Rarity: %s | Age: %.1fs | Jeda: %.1fs)%s",
-                                tostring(target.name), tostring(target.rarity), age, requiredDelay, batchTxt))
+                            print(string.format("[SNIPE] Tembak %s (Rarity: %s | Age: %.1fs | ID: %s)",
+                                tostring(target.name), tostring(target.rarity), age, tostring(target.id)))
                         end
                     else
                         table.insert(firingQueue, 1, target)
@@ -3819,7 +3810,7 @@ task.spawn(function()
                     end
                 else
                     if DEBUG then
-                        local reason = (age > STALE_AFTER) and "Basi (>2.5s)" or "Filter berubah"
+                        local reason = (age > STALE_AFTER) and "Basi (>3s)" or "Filter berubah"
                         print(string.format("[SNIPE] Skip %s (%s)", tostring(target.name), reason))
                     end
                 end
@@ -3840,7 +3831,6 @@ local function queueAnimal(id, name, directRarity, directZone)
     if not isRaritySelected(rar) then return end
     if not isZoneSelected(zoneId) then return end
 
-    -- CLEANUP STALE QUEUE
     local now = os.clock()
     local cleanedQueue = {}
     for _, q in ipairs(firingQueue) do
@@ -3935,7 +3925,6 @@ local function stopSnipe()
     SNIPE.connectedSpawn = nil
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
     
-    -- REVERT TELEPORT (Balik ke posisi awal)
     revertTeleport()
 end
 
@@ -3947,7 +3936,6 @@ local function startSnipe()
     SNIPE.zoneProcessingUntil = 0
     connectSpawn()
 
-    -- APPLY TELEPORT (Ke lokasi target)
     applyTeleport()
 
     task.spawn(function()
@@ -4168,14 +4156,14 @@ local function loadSniperPanel()
 
     local rrDesc = Instance.new("TextLabel")
     rrDesc.Size = UDim2.new(1, -145, 0, 12); rrDesc.Position = UDim2.new(0, 10, 0, 22)
-    rrDesc.BackgroundTransparency = 1; rrDesc.Text = "Pilih Rarity (instant)"; rrDesc.TextColor3 = Colors.SubText
+    rrDesc.BackgroundTransparency = 1; rrDesc.Text = "Select Rarity (instant)"; rrDesc.TextColor3 = Colors.SubText
     rrDesc.Font = Enum.Font.Gotham; rrDesc.TextSize = 9; rrDesc.TextXAlignment = Enum.TextXAlignment.Left; rrDesc.Parent = rarRow
 
     local rBox = Instance.new("TextButton")
     rBox.Size = UDim2.new(0, 125, 0, 24); rBox.Position = UDim2.new(1, -135, 0.5, -12)
     rBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42); rBox.BorderSizePixel = 0
     rBox.TextColor3 = Colors.Text; rBox.Font = Enum.Font.Gotham; rBox.TextSize = 10
-    rBox.AutoButtonColor = false; rBox.Text = "Pilih Rarity"; rBox.Parent = rarRow
+    rBox.AutoButtonColor = false; rBox.Text = "Select Rarity"; rBox.Parent = rarRow
     Instance.new("UICorner", rBox).CornerRadius = UDim.new(0, 5)
 
     local rPopup = Instance.new("Frame")
@@ -4213,7 +4201,7 @@ local function loadSniperPanel()
 
     local function updateRarityDisplay()
         local count = 0; for _, sel in pairs(SNIPE.rarities) do if sel then count += 1 end end
-        rBox.Text = (count == 0) and "Pilih Rarity" or (tostring(count) .. "Select Rarty Snipe")
+        rBox.Text = (count == 0) and "Select Rarity" or (tostring(count) .. " Rarity Selected")
     end
 
     local function applyRarityStyle(btn, rar)
@@ -4266,7 +4254,7 @@ local function loadSniperPanel()
                         end)
                     end
                     
-                    if DEBUG then print(string.format("[RARITY] %s di-toggle -> burst scan instan", tostring(rar))) end
+                    if DEBUG then print(string.format("[RARITY] %s toggled -> instant burst scan", tostring(rar))) end
                 end)
             end
         end
@@ -4371,7 +4359,7 @@ local function loadSniperPanel()
     barBg.Parent = sliderRow
     Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
 
-    local SLIDER_MIN, SLIDER_MAX = 1.5, 5.0
+    local SLIDER_MIN, SLIDER_MAX = 2.0, 5.0
     local barFill = Instance.new("Frame")
     local initPct = math.clamp((EGG_DELAY - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN), 0, 1)
     barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
@@ -4433,7 +4421,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v49 - Auto TP + Noclip + Batch Burst")
+print("[SNIPE] v51 - Anti-Miss Total + Server Synced")
 
 end -- InstallSnipe
 InstallSnipe()
