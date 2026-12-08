@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v51 (Anti-Miss Total + Server Synced + Auto TP)
+-- AUTO SNIPE v52 (Fixed Rarity Sync + Anti-Miss + Auto TP)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3524,7 +3524,7 @@ local STALE_AFTER        = 3.0     -- Antrean > 3 detik langsung dibuang
 local WATCH_INTERVAL     = 0.3     -- Scan server
 local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona
 local RETRY_AFTER        = 5       -- Cegah tembak ID yang sama
-local SCAN_BURST_DELAYS  = {0, 0.2, 0.5}
+local SCAN_BURST_DELAYS  = {0, 0.15, 0.35, 0.6, 1.0, 1.5} -- BURST LEBIH BRUTAL
 
 -- ===== TELEPORT CONFIG =====
 local TARGET_POS         = Vector3.new(-2.0, -7.3, 23.4)
@@ -3718,13 +3718,31 @@ local function getAnimalInfo(name, directRarity)
     return "Unknown", nil
 end
 
+-- ============================================================
+-- FIX: PERFECT RARITY FILTER
+-- ============================================================
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
-    if count == 0 then return true end
+    if count == 0 then return true end -- Snipe semua jika kosong
     
     local normRar = normalizeRarity(rar)
-    if normRar == "Unknown" then return false end
+    
+    -- Cek jika Rarity Unknown tapi ada fallback raw match
+    if normRar == "Unknown" then
+        if rar then
+            local rawLower = string.lower(tostring(rar)):gsub("[^a-z0-9]", "")
+            for selRar, isOn in pairs(SNIPE.rarities) do
+                if isOn then
+                    local rawSel = string.lower(tostring(selRar)):gsub("[^a-z0-9]", "")
+                    if rawLower ~= "" and rawSel ~= "" and (rawLower:find(rawSel, 1, true) or rawSel:find(rawLower, 1, true)) then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
     
     for selRar, isOn in pairs(SNIPE.rarities) do
         if isOn then
@@ -3765,7 +3783,6 @@ task.spawn(function()
         if SNIPE.active and #firingQueue > 0 then
             local now = os.clock()
             
-            -- Pakai EGG_DELAY buat SEMUA tembakan. Gak ada yg namanya Batch Burst (Biar server terima)
             if now - lastProcessTime >= EGG_DELAY then
                 local target = table.remove(firingQueue, 1)
                 inQueue[target.id] = nil
@@ -3778,20 +3795,16 @@ task.spawn(function()
 
                     if R and hrp then
                         
-                        -- Cek posisi
                         if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
                             hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
                         end
                         
-                        -- 1. Tembak FX dulu
                         if R.fx then 
                             pcall(function() R.fx:FireServer(hrp.Position) end) 
                         end
                         
-                        -- 2. Kasih jeda sedikit biar server sempet proses FX
                         task.wait(0.1)
                         
-                        -- 3. Tembak Remote Shoot
                         pcall(function() 
                             R.shoot:FireServer(target.id, true) 
                         end)
@@ -3855,20 +3868,37 @@ local function queueAnimal(id, name, directRarity, directZone)
 end
 
 -- ============================================================
--- LISTENER SPAWN
+-- LISTENER SPAWN (ROBUST EXTRACT)
 -- ============================================================
 local function extractAnimals(v, depth)
-    if type(v) ~= "table" or depth > 3 then return end
-    local id = v.Id or v.id or v.ID
-    local name = v.Name or v.name or v.AnimalName or v.animalName
-    local rarity = v.Rarity or v.rarity
-    local zone = v.Zone or v.zone or v.ZoneId or v.zoneId
+    if type(v) ~= "table" or depth > 4 then return end
+    
+    local id = v.Id or v.id or v.ID or v.uid or v.UID
+    local name = v.Name or v.name or v.AnimalName or v.animalName or v.PetName
+    local rarity = v.Rarity or v.rarity or v.RarityName
+    local zone = v.Zone or v.zone or v.ZoneId or v.zoneId or v.ZoneName
+
+    -- Format Array: {id, name, rarity, zone}
+    if type(v[1]) == "number" or type(v[1]) == "string" then
+        local n = tonumber(v[1])
+        if n then
+            id = id or v[1]
+            name = name or v[2]
+            rarity = rarity or v[3]
+            zone = zone or v[4]
+        end
+    end
 
     if id ~= nil and (type(name) == "string" or type(rarity) == "string") then
         queueAnimal(id, name or "Unknown", rarity, zone)
         return
     end
-    for _, child in pairs(v) do extractAnimals(child, depth + 1) end
+    
+    for _, child in pairs(v) do 
+        if type(child) == "table" then
+            extractAnimals(child, depth + 1) 
+        end
+    end
 end
 
 local function connectSpawn()
@@ -4235,12 +4265,13 @@ local function loadSniperPanel()
                         applyRarityStyle(btn, btn:GetAttribute("RarityName"))
                     end
                     
-                    -- RESET COOLDOWN & BURST SCAN
+                    -- RESET COOLDOWN & BURST SCAN (6x lebih brutal)
                     if SNIPE.active then
                         firingQueue = {}
                         inQueue = {}
                         lastProcessTime = 0
                         lastScan = 0
+                        SNIPE.zoneProcessingUntil = 0 -- Maksa scan langsung
                         connectSpawn()
                         task.spawn(function()
                             for _, delay in ipairs(SCAN_BURST_DELAYS) do
@@ -4248,13 +4279,14 @@ local function loadSniperPanel()
                                 if delay > 0 then task.wait(delay) end
                                 local RM = getRemotes()
                                 if RM and buildZoneArray then
+                                    if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
                                     pcall(function() RM.watch:FireServer(buildZoneArray()) end)
                                 end
                             end
                         end)
                     end
                     
-                    if DEBUG then print(string.format("[RARITY] %s toggled -> instant burst scan", tostring(rar))) end
+                    if DEBUG then print(string.format("[RARITY] %s toggled -> 6x burst scan", tostring(rar))) end
                 end)
             end
         end
@@ -4421,7 +4453,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v51 - Anti-Miss Total + Server Synced")
+print("[SNIPE] v52 - Fixed Rarity Sync (6x Burst Scan)")
 
 end -- InstallSnipe
 InstallSnipe()
