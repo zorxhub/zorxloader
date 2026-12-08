@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v48 (Batch Burst + Super Fast Polling + Anti-Stuck)
+-- AUTO SNIPE v49 (Auto Teleport + Noclip + Platform + Batch Burst)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3527,11 +3527,70 @@ local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona baru
 local RETRY_AFTER        = 3       -- Cegah tembak ID yang sama dalam 3 detik
 local SCAN_BURST_DELAYS  = {0, 0.1, 0.2}
 
+-- ===== TELEPORT CONFIG =====
+local TARGET_POS         = Vector3.new(-2.0, -7.3, 23.4)
+local SAVED_POSITION     = nil
+local PLATFORM_PART      = nil
+local isNoclipActive     = false
+local noclipConnection   = nil
+
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
     watchLoop = nil, spawnConn = nil, connectedSpawn = nil,
     zoneProcessingUntil = 0
 }
+
+-- ============================================================
+-- TELEPORT FUNCTIONS
+-- ============================================================
+local function applyTeleport()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    -- Simpan posisi awal
+    SAVED_POSITION = hrp.CFrame
+
+    -- TP ke lokasi farming
+    hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
+
+    -- Bikin Platform Anti-Void
+    if PLATFORM_PART then PLATFORM_PART:Destroy() end
+    PLATFORM_PART = Instance.new("Part")
+    PLATFORM_PART.Name = "AntiVoidPlatform"
+    PLATFORM_PART.Size = Vector3.new(20, 1, 20)
+    PLATFORM_PART.Position = TARGET_POS + Vector3.new(0, -2.5, 0)
+    PLATFORM_PART.Anchored = true
+    PLATFORM_PART.CanCollide = true
+    PLATFORM_PART.Transparency = 1
+    PLATFORM_PART.Parent = workspace
+
+    -- Noclip
+    isNoclipActive = true
+    if noclipConnection then noclipConnection:Disconnect() end
+    noclipConnection = RunService.Stepped:Connect(function()
+        local c = LocalPlayer.Character
+        if c and isNoclipActive then
+            for _, part in pairs(c:GetDescendants()) do
+                if part:IsA("BasePart") and part.CanCollide then
+                    part.CanCollide = false
+                end
+            end
+        end
+    end)
+end
+
+local function revertTeleport()
+    isNoclipActive = false
+    if noclipConnection then noclipConnection:Disconnect(); noclipConnection = nil end
+    if PLATFORM_PART then PLATFORM_PART:Destroy(); PLATFORM_PART = nil end
+
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp and SAVED_POSITION then
+        hrp.CFrame = SAVED_POSITION
+    end
+end
 
 -- ============================================================
 -- SLIDER STATE
@@ -3714,7 +3773,6 @@ task.spawn(function()
             local isBatch = false
             if #firingQueue > 1 then
                 local nextTarget = firingQueue[2]
-                -- Jika selisih waktu masuk antrean kurang dari 0.5 detik, anggap 1 batch
                 if math.abs(currentTarget.t - nextTarget.t) <= 0.5 then
                     isBatch = true
                 end
@@ -3734,6 +3792,12 @@ task.spawn(function()
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
                     if R and hrp then
+                        
+                        -- FIX: Kalau posisi lu geser dari platform (kena physics), TP balik ke atas platform
+                        if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
+                            hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
+                        end
+                        
                         -- TEMBAK INSTAN
                         pcall(function() R.shoot:FireServer(target.id, true) end)
                         lastShot[target.id] = os.clock()
@@ -3870,6 +3934,9 @@ local function stopSnipe()
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
     SNIPE.connectedSpawn = nil
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
+    
+    -- REVERT TELEPORT (Balik ke posisi awal)
+    revertTeleport()
 end
 
 local function startSnipe()
@@ -3879,6 +3946,9 @@ local function startSnipe()
     lastScan = 0
     SNIPE.zoneProcessingUntil = 0
     connectSpawn()
+
+    -- APPLY TELEPORT (Ke lokasi target)
+    applyTeleport()
 
     task.spawn(function()
         for _, delay in ipairs(SCAN_BURST_DELAYS) do
@@ -4264,10 +4334,10 @@ local function loadSniperPanel()
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
                 descLabel.Text = "Live Scan (repeat)"; descLabel.TextColor3 = Colors.SubText; return
             end
-            if DEBUG then print("[TOGGLE] Auto Snipe ON - burst 3x + repeat 0.2s") end
+            if DEBUG then print("[TOGGLE] Auto Snipe ON - Teleported to target zone") end
         else
             stopSnipe()
-            if DEBUG then print("[TOGGLE] Auto Snipe OFF") end
+            if DEBUG then print("[TOGGLE] Auto Snipe OFF - Returned to original position") end
         end
         toggle.Text = isOn and "✓" or ""
         toggle.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
@@ -4363,7 +4433,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v48 - Batch Burst Active")
+print("[SNIPE] v49 - Auto TP + Noclip + Batch Burst")
 
 end -- InstallSnipe
 InstallSnipe()
