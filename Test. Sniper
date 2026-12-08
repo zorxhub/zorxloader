@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v54 (Hybrid Brutal Scanner + Fixed Rarity Sync)
+-- AUTO SNIPE v55 (Spam Shoot + Hybrid Brutal Scan + Auto TP)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,12 +3519,15 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 3.0     -- Jeda aman biar server ga nge-reject
+local EGG_DELAY          = 1.5     -- Dipercepat karena udah di-spam
 local STALE_AFTER        = 3.0     -- Antrean > 3 detik langsung dibuang
 local WATCH_INTERVAL     = 0.3     -- Scan server
 local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona
 local RETRY_AFTER        = 5       -- Cegah tembak ID yang sama
--- HYBRID BRUTAL SCANNER: Ngebut di awal (0.05, 0.1), stabil di akhir (1.5)
+local SPAM_AMOUNT        = 15      -- Berapa kali tembak per hewan
+local SPAM_GAP           = 0.01    -- Jeda antar spam (10ms)
+
+-- HYBRID BRUTAL SCANNER
 local SCAN_BURST_DELAYS  = {0, 0.05, 0.1, 0.2, 0.4, 0.7, 1.0, 1.5}
 
 -- ===== TELEPORT CONFIG =====
@@ -3773,7 +3776,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN
+-- LOGIKA PENEMBAKAN (SPAM SHOOT)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3803,18 +3806,22 @@ task.spawn(function()
                             pcall(function() R.fx:FireServer(hrp.Position) end) 
                         end
                         
-                        task.wait(0.1)
-                        
-                        pcall(function() 
-                            R.shoot:FireServer(target.id, true) 
+                        -- SPAM SHOOT LOGIC (15x tembakan)
+                        task.spawn(function()
+                            for i = 1, SPAM_AMOUNT do
+                                pcall(function() 
+                                    R.shoot:FireServer(target.id, true) 
+                                end)
+                                task.wait(SPAM_GAP)
+                            end
                         end)
                         
                         lastShot[target.id] = os.clock()
                         lastProcessTime = os.clock()
 
                         if DEBUG then
-                            print(string.format("[SNIPE] Tembak %s (Rarity: %s | Age: %.1fs | ID: %s)",
-                                tostring(target.name), tostring(target.rarity), age, tostring(target.id)))
+                            print(string.format("[SNIPE] Spam Shoot %s (Rarity: %s | ID: %s) | Spam: %dx",
+                                tostring(target.name), tostring(target.rarity), tostring(target.id), SPAM_AMOUNT))
                         end
                     else
                         table.insert(firingQueue, 1, target)
@@ -4272,9 +4279,7 @@ local function loadSniperPanel()
                         SNIPE.zoneProcessingUntil = 0
                         connectSpawn()
                         
-                        -- DOUBLE BURST SCAN (Pukulan Ganda)
                         task.spawn(function()
-                            -- Pukulan Pertama
                             for _, delay in ipairs(SCAN_BURST_DELAYS) do
                                 if not SNIPE.active then return end
                                 if delay > 0 then task.wait(delay) end
@@ -4285,9 +4290,8 @@ local function loadSniperPanel()
                                 end
                             end
                             
-                            task.wait(0.3) -- Jeda sedikit
+                            task.wait(0.3)
                             
-                            -- Pukulan Kedua (Pastiin data turun)
                             for _, delay in ipairs(SCAN_BURST_DELAYS) do
                                 if not SNIPE.active then return end
                                 if delay > 0 then task.wait(delay) end
@@ -4300,7 +4304,7 @@ local function loadSniperPanel()
                         end)
                     end
                     
-                    if DEBUG then print(string.format("[RARITY] %s toggled -> Double Hybrid Burst", tostring(rar))) end
+                    if DEBUG then print(string.format("[RARITY] %s toggled -> Hybrid Brutal Scan", tostring(rar))) end
                 end)
             end
         end
@@ -4405,7 +4409,7 @@ local function loadSniperPanel()
     barBg.Parent = sliderRow
     Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
 
-    local SLIDER_MIN, SLIDER_MAX = 2.0, 5.0
+    local SLIDER_MIN, SLIDER_MAX = 0.5, 5.0
     local barFill = Instance.new("Frame")
     local initPct = math.clamp((EGG_DELAY - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN), 0, 1)
     barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
@@ -4435,7 +4439,7 @@ local function loadSniperPanel()
         EGG_DELAY = newDelay
         speedText.Text = string.format("Jeda: %.1fs", newDelay)
 
-        if newDelay < 2.5 then
+        if newDelay < 1.5 then
             barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
             speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
         else
@@ -4444,7 +4448,7 @@ local function loadSniperPanel()
         end
     end
 
-    if EGG_DELAY < 2.5 then
+    if EGG_DELAY < 1.5 then
         barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
         speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
     end
@@ -4467,7 +4471,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v54 - Hybrid Brutal Scanner (Double Burst)")
+print("[SNIPE] v55 - Spam Shoot Edition (No More Miss)")
 
 end -- InstallSnipe
 InstallSnipe()
