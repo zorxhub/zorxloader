@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v58 (Zero Delay + Priority Queue + Spam Shoot)
+-- AUTO SNIPE v59 (Instant Priority Bypass + Strict Rarity)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3517,15 +3517,15 @@ local UserInputService = game:GetService("UserInputService")
 
 selectedZones = selectedZones or {}
 
--- ===== PENGATURAN (SUPER CEPAT) =====
+-- ===== PENGATURAN (OTOMATIS) =====
 local DEBUG              = true
-local EGG_DELAY          = 0.2     -- Dikunci 0.2s, langsung tembak secepat mungkin
-local STALE_AFTER        = 5.0     -- Antrean 5 detik (buat jaga-jaga)
+local EGG_DELAY          = 0.5     -- Jeda normal untuk rarity rendah
+local STALE_AFTER        = 10.0    -- Antrean 10 detik
 local WATCH_INTERVAL     = 0.3     
 local ZONE_PROCESS_WAIT  = 2.0     
 local RETRY_AFTER        = 5       
-local SPAM_AMOUNT        = 10      -- Spam 10x biar server ga bisa nolak
-local SPAM_GAP           = 0.01    -- Jeda spam 10ms (Super cepat)
+local SPAM_AMOUNT        = 10      -- Spam 10x biar masuk
+local SPAM_GAP           = 0.02    
 local SCAN_BURST_DELAYS  = {0, 0.1, 0.2, 0.4, 0.7, 1.0} 
 
 -- ===== TELEPORT CONFIG =====
@@ -3752,7 +3752,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (ZERO DELAY + SPAM)
+-- LOGIKA PENEMBAKAN (PRIORITY BYPASS)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3761,8 +3761,12 @@ task.spawn(function()
     while true do
         if SNIPE.active and #firingQueue > 0 then
             local now = os.clock()
+            local topTarget = firingQueue[1]
             
-            if now - lastProcessTime >= EGG_DELAY then
+            -- BYPASS COOLDOWN JIKA RARITY TINGGI (Divine = 9 ke atas)
+            local isHighTier = (topTarget.rank and topTarget.rank >= 9) 
+            
+            if (now - lastProcessTime >= EGG_DELAY) or isHighTier then
                 local target = table.remove(firingQueue, 1)
                 inQueue[target.id] = nil
                 local age = now - target.t
@@ -3773,7 +3777,6 @@ task.spawn(function()
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
                     if R and hrp then
-                        
                         if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
                             hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
                         end
@@ -3782,7 +3785,7 @@ task.spawn(function()
                             pcall(function() R.fx:FireServer(hrp.Position) end) 
                         end
                         
-                        -- SPAM SHOOT (Langsung hajar)
+                        -- SPAM SHOOT
                         task.spawn(function()
                             for i = 1, SPAM_AMOUNT do
                                 pcall(function() 
@@ -3796,8 +3799,9 @@ task.spawn(function()
                         lastProcessTime = os.clock()
 
                         if DEBUG then
-                            print(string.format("[SNIPER] %s | %s | ID: %s", 
-                                tostring(target.name), tostring(target.rarity), tostring(target.id)))
+                            local instantTag = isHighTier and " [INSTANT]" or ""
+                            print(string.format("[SNIPER] %s | %s | ID: %s%s", 
+                                tostring(target.name), tostring(target.rarity), tostring(target.id), instantTag))
                         end
                     else
                         table.insert(firingQueue, 1, target)
@@ -4301,7 +4305,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Zero Delay (0.2s)"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Auto Speed (Priority Bypass)"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4322,7 +4326,7 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Zero Delay (0.2s)"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Auto Speed (Priority Bypass)"; descLabel.TextColor3 = Colors.SubText; return
             end
         else
             stopSnipe()
@@ -4335,7 +4339,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPER] v58 - Zero Delay Activated")
+print("[SNIPER] v59 - Instant Priority Bypass")
 
 end -- InstallSnipe
 InstallSnipe()
