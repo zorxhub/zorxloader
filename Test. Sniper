@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v53 (Clean - No Platform, Anti-Miss Rarity, Brutal Scan)
+-- AUTO SNIPE v53 (GACOR MODE: 10x Scan + 4x Shot + No Slider)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3517,18 +3517,23 @@ local UserInputService = game:GetService("UserInputService")
 
 selectedZones = selectedZones or {}
 
--- ===== PENGATURAN =====
+-- ===== PENGATURAN (GACOR MODE) =====
 local DEBUG              = true
-local EGG_DELAY          = 3.0
-local STALE_AFTER        = 3.0
-local WATCH_INTERVAL     = 0.15    -- [UBAH] 0.3 → 0.15 (brutal)
-local ZONE_PROCESS_WAIT  = 2.0
-local RETRY_AFTER        = 5
-local SCAN_BURST_DELAYS  = {0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35} -- [UBAH] 8× burst cepat
+local EGG_DELAY          = 1.5     -- FAST: 1 tembakan tiap 1.5s (dari 3.0)
+local STALE_AFTER        = 3.0     -- Antrean > 3 detik langsung dibuang
+local WATCH_INTERVAL     = 0.2     -- Scan lebih rapat (dari 0.3)
+local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona
+local RETRY_AFTER        = 5       -- Cegah tembak ID yang sama
+local SHOT_COUNT         = 4       -- 4x tembak per hewan
+local SHOT_INTERVAL      = 0.06    -- Jeda 60ms antar tembakan
+local SCAN_BURST_DELAYS  = {0, 0.08, 0.15, 0.25, 0.35, 0.5, 0.7, 0.9, 1.2, 1.5} -- 10x scan burst
 
--- ===== TELEPORT CONFIG (SILINDER DIHAPUS) =====
-local TARGET_POS         = Vector3.new(-2.0, -7.3, 23.4) -- sesuaikan map kamu
+-- ===== TELEPORT CONFIG =====
+local TARGET_POS         = Vector3.new(-2.0, -7.3, 23.4)
 local SAVED_POSITION     = nil
+local PLATFORM_PART      = nil
+local isNoclipActive     = false
+local noclipConnection   = nil
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3537,7 +3542,7 @@ local SNIPE = {
 }
 
 -- ============================================================
--- TELEPORT (TANPA PLATFORM, ANCHOR HRP)
+-- TELEPORT FUNCTIONS
 -- ============================================================
 local function applyTeleport()
     local char = LocalPlayer.Character
@@ -3546,38 +3551,42 @@ local function applyTeleport()
 
     SAVED_POSITION = hrp.CFrame
     hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
-    hrp.Anchored = true  -- anti-jatuh, anti-void, anti-melenceng
+
+    if PLATFORM_PART then PLATFORM_PART:Destroy() end
+    PLATFORM_PART = Instance.new("Part")
+    PLATFORM_PART.Name = "AntiVoidPlatform"
+    PLATFORM_PART.Size = Vector3.new(20, 1, 20)
+    PLATFORM_PART.Position = TARGET_POS + Vector3.new(0, -2.5, 0)
+    PLATFORM_PART.Anchored = true
+    PLATFORM_PART.CanCollide = true
+    PLATFORM_PART.Transparency = 1
+    PLATFORM_PART.Parent = workspace
+
+    isNoclipActive = true
+    if noclipConnection then noclipConnection:Disconnect() end
+    noclipConnection = RunService.Stepped:Connect(function()
+        local c = LocalPlayer.Character
+        if c and isNoclipActive then
+            for _, part in pairs(c:GetDescendants()) do
+                if part:IsA("BasePart") and part.CanCollide then
+                    part.CanCollide = false
+                end
+            end
+        end
+    end)
 end
 
 local function revertTeleport()
+    isNoclipActive = false
+    if noclipConnection then noclipConnection:Disconnect(); noclipConnection = nil end
+    if PLATFORM_PART then PLATFORM_PART:Destroy(); PLATFORM_PART = nil end
+
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if hrp then
-        hrp.Anchored = false
-        if SAVED_POSITION then
-            hrp.CFrame = SAVED_POSITION
-        end
+    if hrp and SAVED_POSITION then
+        hrp.CFrame = SAVED_POSITION
     end
 end
-
--- ============================================================
--- SLIDER STATE
--- ============================================================
-local sliderDragState = { active = false, applyFn = nil }
-
-RunService.RenderStepped:Connect(function()
-    local st = sliderDragState
-    if st.active and st.applyFn then
-        pcall(st.applyFn, UserInputService:GetMouseLocation().X)
-    end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.Touch then
-        sliderDragState.active = false
-    end
-end)
 
 -- ============================================================
 -- REMOTES
@@ -3670,45 +3679,30 @@ for zoneId, zone in pairs(ZONE_DATA) do
     end
 end
 
--- ============================================================
--- [FIX] GET ANIMAL INFO - SERVER RARITY PRIORITAS
--- ============================================================
 local function getAnimalInfo(name, directRarity)
-    local mapRar, mapZone = nil, nil
-
     if name and type(name) == "string" and name ~= "" and name ~= "Unknown" then
         local cName = cleanName(name)
         if cName ~= "" then
-            mapRar = ANIMAL_RARITY_MAP[cName]
-            mapZone = ANIMAL_ZONE_MAP[cName]
-            if not mapRar then
-                local bestKey
-                for k in pairs(ANIMAL_RARITY_MAP) do
-                    if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then bestKey = k end
-                end
-                if bestKey then
-                    mapRar = ANIMAL_RARITY_MAP[bestKey]
-                    mapZone = ANIMAL_ZONE_MAP[bestKey]
-                end
+            local rar = ANIMAL_RARITY_MAP[cName]
+            local zone = ANIMAL_ZONE_MAP[cName]
+            if rar then return rar, zone end
+
+            local bestKey
+            for k in pairs(ANIMAL_RARITY_MAP) do
+                if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then bestKey = k end
+            end
+            if bestKey then
+                return ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey]
             end
         end
     end
 
-    -- [PENTING] Direct rarity dari server = otoritas tertinggi
-    if directRarity and tostring(directRarity) ~= "" then
-        local normDirect = normalizeRarity(directRarity)
-        if RARITY_RANK[normDirect] then
-            return normDirect, mapZone
-        end
-    end
-
-    if mapRar then return mapRar, mapZone end
     if directRarity then return normalizeRarity(directRarity), nil end
     return "Unknown", nil
 end
 
 -- ============================================================
--- [FIX] RARITY FILTER - ANTI MISS TOTAL
+-- RARITY FILTER
 -- ============================================================
 local function isRaritySelected(rar)
     local count = 0
@@ -3717,38 +3711,29 @@ local function isRaritySelected(rar)
 
     local normRar = normalizeRarity(rar)
 
-    -- Fallback: exact normalized match
+    if normRar == "Unknown" then
+        if rar then
+            local rawLower = string.lower(tostring(rar)):gsub("[^a-z0-9]", "")
+            for selRar, isOn in pairs(SNIPE.rarities) do
+                if isOn then
+                    local rawSel = string.lower(tostring(selRar)):gsub("[^a-z0-9]", "")
+                    if rawLower ~= "" and rawSel ~= "" and (rawLower:find(rawSel, 1, true) or rawSel:find(rawLower, 1, true)) then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
+
     for selRar, isOn in pairs(SNIPE.rarities) do
-        if isOn and normalizeRarity(selRar) == normRar then
-            return true
-        end
-    end
-
-    -- Fallback: partial normalized (Legendary vs LegendaryMount)
-    if normRar ~= "Unknown" then
-        for selRar, isOn in pairs(SNIPE.rarities) do
-            if isOn then
-                local nSel = normalizeRarity(selRar)
-                if nSel ~= "Unknown" and (nSel:find(normRar, 1, true) or normRar:find(nSel, 1, true)) then
-                    return true
-                end
+        if isOn then
+            local normSel = normalizeRarity(selRar)
+            if normSel == normRar then
+                return true
             end
         end
     end
-
-    -- Fallback: raw fuzzy
-    if normRar == "Unknown" and rar then
-        local rawLower = string.lower(tostring(rar)):gsub("[^a-z0-9]", "")
-        for selRar, isOn in pairs(SNIPE.rarities) do
-            if isOn then
-                local rawSel = string.lower(tostring(selRar)):gsub("[^a-z0-9]", "")
-                if rawLower ~= "" and rawSel ~= "" and (rawLower:find(rawSel, 1, true) or rawSel:find(rawLower, 1, true)) then
-                    return true
-                end
-            end
-        end
-    end
-
     return false
 end
 
@@ -3770,7 +3755,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN
+-- LOOP TEMBAK (4x FIRE)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3791,27 +3776,30 @@ task.spawn(function()
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
                     if R and hrp then
-                        -- [UBAH] Reposisi jika melenceng (anti-jatuh, tetap di posisi)
-                        if (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 5 then
+
+                        if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
                             hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
-                            hrp.Anchored = true
                         end
 
                         if R.fx then
                             pcall(function() R.fx:FireServer(hrp.Position) end)
                         end
 
-                        task.wait(0.1)
+                        task.wait(0.08)
 
-                        pcall(function()
-                            R.shoot:FireServer(target.id, true)
-                        end)
+                        -- 4x tembak beruntun (anti-miss maksimal)
+                        for shotIdx = 1, SHOT_COUNT do
+                            pcall(function()
+                                R.shoot:FireServer(target.id, true)
+                            end)
+                            if shotIdx < SHOT_COUNT then task.wait(SHOT_INTERVAL) end
+                        end
 
                         lastShot[target.id] = os.clock()
                         lastProcessTime = os.clock()
 
                         if DEBUG then
-                            print(string.format("[SNIPE] Tembak %s (Rarity: %s | Age: %.1fs | ID: %s)",
+                            print(string.format("[SNIPE] Tembak %s (Rarity: %s | Age: %.1fs | ID: %s) 4x",
                                 tostring(target.name), tostring(target.rarity), age, tostring(target.id)))
                         end
                     else
@@ -3838,13 +3826,6 @@ local function queueAnimal(id, name, directRarity, directZone)
 
     local rar, zoneId = getAnimalInfo(name, directRarity)
     if directZone then zoneId = tonumber(directZone) or directZone end
-
-    -- [DEBUG] Log semua hewan masuk queue
-    if DEBUG then
-        print(string.format("[QUEUE] %s | rarity: %s | zone: %s | match: %s",
-            tostring(name), tostring(rar), tostring(zoneId),
-            isRaritySelected(rar) and "YES" or "NO"))
-    end
 
     if not isRaritySelected(rar) then return end
     if not isZoneSelected(zoneId) then return end
@@ -4002,12 +3983,9 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI (TIDAK DIUBAH)
+-- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
-    sliderDragState.active = false
-    sliderDragState.applyFn = nil
-
     clearContent()
     local order = 1
     local zPopupVisible, rPopupVisible = false, false
@@ -4269,6 +4247,7 @@ local function loadSniperPanel()
                         applyRarityStyle(btn, btn:GetAttribute("RarityName"))
                     end
 
+                    -- RESET COOLDOWN & 10x BURST SCAN (GACOR)
                     if SNIPE.active then
                         firingQueue = {}
                         inQueue = {}
@@ -4289,7 +4268,7 @@ local function loadSniperPanel()
                         end)
                     end
 
-                    if DEBUG then print(string.format("[RARITY] %s toggled -> burst scan", tostring(rar))) end
+                    if DEBUG then print(string.format("[RARITY] %s toggled -> 10x burst scan", tostring(rar))) end
                 end)
             end
         end
@@ -4334,7 +4313,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Instant Snipe"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Instant Snipe (4x Fire)"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4355,9 +4334,9 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Live Scan (repeat)"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Instant Snipe (4x Fire)"; descLabel.TextColor3 = Colors.SubText; return
             end
-            if DEBUG then print("[TOGGLE] Auto Snipe ON - Teleported (anchored)") end
+            if DEBUG then print("[TOGGLE] Auto Snipe ON - GACOR MODE (4x fire per hewan)") end
         else
             stopSnipe()
             if DEBUG then print("[TOGGLE] Auto Snipe OFF - Returned") end
@@ -4367,96 +4346,10 @@ local function loadSniperPanel()
         toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     end)
 
-    -- ===== SLIDER KECEPATAN (TIDAK DIUBAH) =====
-    local sliderRow = Instance.new("Frame")
-    sliderRow.Size = UDim2.new(1, -10, 0, 46); sliderRow.BackgroundColor3 = Colors.Slot
-    sliderRow.BorderSizePixel = 0; sliderRow.LayoutOrder = order; order += 1; sliderRow.Parent = Scroll
-    Instance.new("UICorner", sliderRow).CornerRadius = UDim.new(0, 8)
-    local sliderStroke = Instance.new("UIStroke", sliderRow); sliderStroke.Color = ThemeColors[ActiveTheme].border
-    sliderStroke.Thickness = 1; sliderStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; sliderStroke.Parent = sliderRow
-    if registerBorder then registerBorder(sliderStroke) end
-
-    local sliderTitle = Instance.new("TextLabel")
-    sliderTitle.Size = UDim2.new(1, -20, 0, 16); sliderTitle.Position = UDim2.new(0, 10, 0, 6)
-    sliderTitle.BackgroundTransparency = 1; sliderTitle.Text = "Sniper delay settings"; sliderTitle.TextColor3 = Colors.Text
-    sliderTitle.Font = Enum.Font.GothamMedium; sliderTitle.TextSize = 10; sliderTitle.TextXAlignment = Enum.TextXAlignment.Left
-    sliderTitle.Parent = sliderRow
-
-    local speedText = Instance.new("TextLabel")
-    speedText.Size = UDim2.new(0, 100, 0, 16); speedText.Position = UDim2.new(1, -110, 0, 6)
-    speedText.BackgroundTransparency = 1; speedText.Text = string.format("Jeda: %.1fs", EGG_DELAY); speedText.TextColor3 = Colors.SubText
-    speedText.Font = Enum.Font.Gotham; speedText.TextSize = 10; speedText.TextXAlignment = Enum.TextXAlignment.Right
-    speedText.Parent = sliderRow
-
-    local barBg = Instance.new("Frame")
-    barBg.Size = UDim2.new(1, -20, 0, 8); barBg.Position = UDim2.new(0, 10, 0, 28)
-    barBg.BackgroundColor3 = Color3.fromRGB(30, 30, 38); barBg.BorderSizePixel = 0
-    barBg.Parent = sliderRow
-    Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
-
-    local SLIDER_MIN, SLIDER_MAX = 2.0, 5.0
-    local barFill = Instance.new("Frame")
-    local initPct = math.clamp((EGG_DELAY - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN), 0, 1)
-    barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
-    barFill.BorderSizePixel = 0; barFill.Parent = barBg
-    Instance.new("UICorner", barFill).CornerRadius = UDim.new(0, 4)
-
-    local knob = Instance.new("TextButton")
-    knob.Size = UDim2.new(0, 16, 0, 16); knob.AnchorPoint = Vector2.new(0.5, 0.5)
-    knob.Position = UDim2.new(initPct, 0, 0.5, 0); knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    knob.BorderSizePixel = 0; knob.Text = ""; knob.AutoButtonColor = false
-    knob.Parent = barBg
-    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-
-    local function applyFromX(mouseX)
-        if not barBg.Parent then return end
-        local barAbsX = barBg.AbsolutePosition.X
-        local barWidth = barBg.AbsoluteSize.X
-        if barWidth <= 0 then return end
-        local pct = math.clamp((mouseX - barAbsX) / barWidth, 0, 1)
-
-        knob.Position = UDim2.new(pct, 0, 0.5, 0)
-        barFill.Size = UDim2.new(pct, 0, 1, 0)
-
-        local newDelay = SLIDER_MIN + (SLIDER_MAX - SLIDER_MIN) * pct
-        newDelay = math.floor(newDelay * 10 + 0.5) / 10
-
-        EGG_DELAY = newDelay
-        speedText.Text = string.format("Jeda: %.1fs", newDelay)
-
-        if newDelay < 2.5 then
-            barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
-            speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
-        else
-            barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
-            speedText.TextColor3 = Colors.SubText
-        end
-    end
-
-    if EGG_DELAY < 2.5 then
-        barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
-        speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
-    end
-
-    sliderDragState.applyFn = applyFromX
-
-    knob.MouseButton1Down:Connect(function()
-        sliderDragState.active = true
-        applyFromX(UserInputService:GetMouseLocation().X)
-    end)
-
-    barBg.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            sliderDragState.active = true
-            applyFromX(UserInputService:GetMouseLocation().X)
-        end
-    end)
-
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v53 - Clean (no platform, anchor HRP, anti-miss rarity, brutal scan)")
+print("[SNIPE] v53 - GACOR MODE (10x Scan + 4x Shot + Fast Delay) Loaded")
 
 end -- InstallSnipe
 InstallSnipe()
