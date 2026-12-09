@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v53.1 (BATCH FIRE + ANTI-STALE)
+-- AUTO SNIPE v53.4 (FOKUS 1 TARGET + SMART QUEUE)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,14 +3519,14 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 1.5     -- Base cycle
-local STALE_AFTER        = 8.0     -- ⭐ diperpanjang (batch butuh waktu)
+local EGG_DELAY          = 1.2      -- Jeda antar hewan (biar server lepas lock)
+local STALE_AFTER        = 15.0     -- Antrean tahan lama (biar gak gampang basi)
 local WATCH_INTERVAL     = 0.2
 local ZONE_PROCESS_WAIT  = 2.0
-local RETRY_AFTER        = 20      -- ⭐ 20s lock per ID (cegah same fire)
-local SHOT_COUNT         = 4
-local SHOT_INTERVAL      = 0.06
-local BATCH_SIZE         = 3       -- ⭐ fire 3 hewan per cycle
+local RETRY_AFTER        = 10       
+local SHOT_COUNT         = 5        -- 5x tembak biar PASTI kena
+local SHOT_INTERVAL      = 0.08     -- Jeda antar tembakan
+local QUEUE_MAX          = 5        -- Maksimal 5 hewan di antrean (Anti-Numpuk)
 local SCAN_BURST_DELAYS  = {0, 0.08, 0.15, 0.25, 0.35, 0.5, 0.7, 0.9, 1.2, 1.5}
 
 -- ===== TELEPORT CONFIG =====
@@ -3738,7 +3738,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- ⭐ LOOP TEMBAK (BATCH 3 + LOCK BEFORE BURST)
+-- ⭐ LOOP TEMBAK (FOKUS 1 TARGET)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3748,54 +3748,45 @@ task.spawn(function()
         if SNIPE.active and #firingQueue > 0 then
             local now = os.clock()
             if now - lastProcessTime >= EGG_DELAY then
+                -- Ambil 1 hewan terbaik dari antrean
+                local target = table.remove(firingQueue, 1)
+                local age = os.clock() - target.t
                 lastProcessTime = now
-                local processed = 0
 
-                while #firingQueue > 0 and processed < BATCH_SIZE do
-                    local target = table.remove(firingQueue, 1)
-                    local age = os.clock() - target.t
+                if age <= STALE_AFTER and isRaritySelected(target.rarity) and isZoneSelected(target.zoneId) then
+                    local R = getRemotes()
+                    local char = LocalPlayer.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
-                    if age <= STALE_AFTER and isRaritySelected(target.rarity) and isZoneSelected(target.zoneId) then
-                        local R = getRemotes()
-                        local char = LocalPlayer.Character
-                        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    if R and hrp then
+                        lastShot[target.id] = os.clock()
+                        inQueue[target.id] = nil
 
-                        if R and hrp then
-                            -- ⭐ LOCK SEBELUM BURST (cegah re-queue selama burst)
-                            lastShot[target.id] = os.clock()
-                            inQueue[target.id] = nil
+                        if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
+                            hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
+                        end
 
-                            if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
-                                hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
-                            end
+                        if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
+                        task.wait(0.08)
 
-                            if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
-                            task.wait(0.08)
+                        -- Tembak 5x (Biar PASTI kena, gak ada yang skip)
+                        for shotIdx = 1, SHOT_COUNT do
+                            pcall(function() R.shoot:FireServer(target.id, true) end)
+                            if shotIdx < SHOT_COUNT then task.wait(SHOT_INTERVAL) end
+                        end
 
-                            for shotIdx = 1, SHOT_COUNT do
-                                pcall(function() R.shoot:FireServer(target.id, true) end)
-                                if shotIdx < SHOT_COUNT then task.wait(SHOT_INTERVAL) end
-                            end
-
-                            processed += 1
-                            if DEBUG then
-                                print(string.format("[SNIPE] ✓ %s x%d | Rarity: %s | Age: %.1fs | ID: %s [%d/%d]",
-                                    tostring(target.name), SHOT_COUNT, tostring(target.rarity), age, tostring(target.id), processed, BATCH_SIZE))
-                            end
-
-                            if processed < BATCH_SIZE then task.wait(SHOT_INTERVAL) end
-                        else
-                            inQueue[target.id] = true
-                            table.insert(firingQueue, 1, target)
-                            task.wait(0.1)
-                            break
+                        if DEBUG then
+                            print(string.format("[SNIPE] ✓ %s x%d | Rarity: %s | Age: %.1fs | ID: %s",
+                                tostring(target.name), SHOT_COUNT, tostring(target.rarity), age, tostring(target.id)))
                         end
                     else
                         inQueue[target.id] = nil
-                        if DEBUG then
-                            local reason = (age > STALE_AFTER) and "Basi" or "Filter berubah"
-                            print(string.format("[SKIP] %s (%s)", tostring(target.name), reason))
-                        end
+                    end
+                else
+                    inQueue[target.id] = nil
+                    if DEBUG then
+                        local reason = (age > STALE_AFTER) and "Basi" or "Filter berubah"
+                        print(string.format("[SKIP] %s (%s)", tostring(target.name), reason))
                     end
                 end
             end
@@ -3831,10 +3822,21 @@ local function queueAnimal(id, name, directRarity, directZone)
         rank = RARITY_RANK[rar] or 0, t = now
     })
 
+    -- ⭐ SMART QUEUE: Urutkan berdasarkan Rank tertinggi
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
     end)
+
+    -- ⭐ SMART QUEUE LIMIT: Maksimal 5 hewan. 
+    -- Jika antrean penuh, buang yang ranknya paling rendah (paling bawah)
+    if #firingQueue > QUEUE_MAX then
+        for i = #firingQueue, QUEUE_MAX + 1, -1 do
+            local removed = table.remove(firingQueue, i)
+            inQueue[removed.id] = nil
+            if DEBUG then print(string.format("[QUEUE] Penuh! Buang rank rendah: %s", tostring(removed.name))) end
+        end
+    end
 end
 
 -- ============================================================
@@ -4089,7 +4091,6 @@ local function loadSniperPanel()
                 if rPopupVisible and refreshRarityPopup then task.defer(refreshRarityPopup) end
                 local myToken = os.clock() + ZONE_PROCESS_WAIT
                 SNIPE.zoneProcessingUntil = myToken
-                if DEBUG then print(string.format("[ZONE] '%s' toggled | tunggu %.1fs", tostring(zoneName), ZONE_PROCESS_WAIT)) end
                 task.spawn(function()
                     task.wait(ZONE_PROCESS_WAIT)
                     if SNIPE.zoneProcessingUntil ~= myToken then return end
@@ -4220,7 +4221,6 @@ local function loadSniperPanel()
                             end
                         end)
                     end
-                    if DEBUG then print(string.format("[RARITY] %s toggled", tostring(rar))) end
                 end)
             end
         end
@@ -4259,7 +4259,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Batch 3x Fire"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Fokus 1 Target"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4280,9 +4280,9 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Batch 3x Fire"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Fokus 1 Target"; descLabel.TextColor3 = Colors.SubText; return
             end
-            if DEBUG then print("[TOGGLE] Auto Snipe ON - BATCH MODE") end
+            if DEBUG then print("[TOGGLE] Auto Snipe ON - FOKUS 1 TARGET") end
         else
             stopSnipe()
             if DEBUG then print("[TOGGLE] Auto Snipe OFF") end
@@ -4295,7 +4295,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v53.1 - BATCH FIRE + ANTI-STALE Loaded")
+print("[SNIPE] v53.4 - FOKUS 1 TARGET Loaded")
 
 end
 InstallSnipe()
