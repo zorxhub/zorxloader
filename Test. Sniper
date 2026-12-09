@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v53.4 (FOKUS 1 TARGET + SMART QUEUE)
+-- AUTO SNIPE v53.5 (PRIORITY INSTANT FIRE)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,14 +3519,14 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 1.2      -- Jeda antar hewan (biar server lepas lock)
-local STALE_AFTER        = 15.0     -- Antrean tahan lama (biar gak gampang basi)
+local EGG_DELAY          = 0.8      -- ⭐ Dipercepat (dari 1.2) biar gak nunggu lama
+local STALE_AFTER        = 15.0     
 local WATCH_INTERVAL     = 0.2
 local ZONE_PROCESS_WAIT  = 2.0
 local RETRY_AFTER        = 10       
-local SHOT_COUNT         = 5        -- 5x tembak biar PASTI kena
-local SHOT_INTERVAL      = 0.08     -- Jeda antar tembakan
-local QUEUE_MAX          = 5        -- Maksimal 5 hewan di antrean (Anti-Numpuk)
+local SHOT_COUNT         = 6        -- ⭐ 6x tembak
+local SHOT_INTERVAL      = 0.06     -- ⭐ Jeda tembak lebih cepet
+local QUEUE_MAX          = 10       
 local SCAN_BURST_DELAYS  = {0, 0.08, 0.15, 0.25, 0.35, 0.5, 0.7, 0.9, 1.2, 1.5}
 
 -- ===== TELEPORT CONFIG =====
@@ -3738,7 +3738,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- ⭐ LOOP TEMBAK (FOKUS 1 TARGET)
+-- ⭐ LOOP TEMBAK (INSTANT PRIORITY)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3748,7 +3748,6 @@ task.spawn(function()
         if SNIPE.active and #firingQueue > 0 then
             local now = os.clock()
             if now - lastProcessTime >= EGG_DELAY then
-                -- Ambil 1 hewan terbaik dari antrean
                 local target = table.remove(firingQueue, 1)
                 local age = os.clock() - target.t
                 lastProcessTime = now
@@ -3767,9 +3766,8 @@ task.spawn(function()
                         end
 
                         if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
-                        task.wait(0.08)
+                        task.wait(0.05) -- Jeda tembak FX lebih cepet
 
-                        -- Tembak 5x (Biar PASTI kena, gak ada yang skip)
                         for shotIdx = 1, SHOT_COUNT do
                             pcall(function() R.shoot:FireServer(target.id, true) end)
                             if shotIdx < SHOT_COUNT then task.wait(SHOT_INTERVAL) end
@@ -3784,10 +3782,6 @@ task.spawn(function()
                     end
                 else
                     inQueue[target.id] = nil
-                    if DEBUG then
-                        local reason = (age > STALE_AFTER) and "Basi" or "Filter berubah"
-                        print(string.format("[SKIP] %s (%s)", tostring(target.name), reason))
-                    end
                 end
             end
         end
@@ -3822,19 +3816,23 @@ local function queueAnimal(id, name, directRarity, directZone)
         rank = RARITY_RANK[rar] or 0, t = now
     })
 
-    -- ⭐ SMART QUEUE: Urutkan berdasarkan Rank tertinggi
+    -- Sort: Rank tertinggi di paling depan
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
     end)
 
-    -- ⭐ SMART QUEUE LIMIT: Maksimal 5 hewan. 
-    -- Jika antrean penuh, buang yang ranknya paling rendah (paling bawah)
+    -- ⭐ INSTANT PRIORITY: Jika rank-nya Divine ke atas, tembak LANGSUNG tanpa nunggu delay!
+    if (RARITY_RANK[rar] or 0) >= RARITY_RANK["Divine"] then
+        if DEBUG then print(string.format("[PRIORITY] %s (Rank %s) bypass delay!", tostring(name), tostring(rar))) end
+        lastProcessTime = 0 
+    end
+
+    -- Batasi antrean
     if #firingQueue > QUEUE_MAX then
         for i = #firingQueue, QUEUE_MAX + 1, -1 do
             local removed = table.remove(firingQueue, i)
             inQueue[removed.id] = nil
-            if DEBUG then print(string.format("[QUEUE] Penuh! Buang rank rendah: %s", tostring(removed.name))) end
         end
     end
 end
@@ -4259,7 +4257,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Fokus 1 Target"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Instant Priority"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4280,9 +4278,9 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Fokus 1 Target"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Instant Priority"; descLabel.TextColor3 = Colors.SubText; return
             end
-            if DEBUG then print("[TOGGLE] Auto Snipe ON - FOKUS 1 TARGET") end
+            if DEBUG then print("[TOGGLE] Auto Snipe ON - INSTANT PRIORITY") end
         else
             stopSnipe()
             if DEBUG then print("[TOGGLE] Auto Snipe OFF") end
@@ -4295,7 +4293,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v53.4 - FOKUS 1 TARGET Loaded")
+print("[SNIPE] v53.5 - PRIORITY INSTANT FIRE Loaded")
 
 end
 InstallSnipe()
