@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v56 (Fixed Total — Teleport Safe + ID Sanitize)
+-- AUTO SNIPE v55 (Spam Shoot + Hybrid Brutal Scan + Auto TP)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,14 +3519,15 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 1.5
-local STALE_AFTER        = 5.0     -- diperlonggar dari 3.0
-local WATCH_INTERVAL     = 0.3
-local ZONE_PROCESS_WAIT  = 2.0
-local RETRY_AFTER        = 5
-local SPAM_AMOUNT        = 15
-local SPAM_GAP           = 0.01
-local TELEPORT_SETTLE    = 0.45    -- tunggu server sync setelah teleport
+local EGG_DELAY          = 1.5     -- Dipercepat karena udah di-spam
+local STALE_AFTER        = 3.0     -- Antrean > 3 detik langsung dibuang
+local WATCH_INTERVAL     = 0.3     -- Scan server
+local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona
+local RETRY_AFTER        = 5       -- Cegah tembak ID yang sama
+local SPAM_AMOUNT        = 15      -- Berapa kali tembak per hewan
+local SPAM_GAP           = 0.01    -- Jeda antar spam (10ms)
+
+-- HYBRID BRUTAL SCANNER
 local SCAN_BURST_DELAYS  = {0, 0.05, 0.1, 0.2, 0.4, 0.7, 1.0, 1.5}
 
 -- ===== TELEPORT CONFIG =====
@@ -3535,7 +3536,6 @@ local SAVED_POSITION     = nil
 local PLATFORM_PART      = nil
 local isNoclipActive     = false
 local noclipConnection   = nil
-local lockConnection     = nil
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3544,70 +3544,43 @@ local SNIPE = {
 }
 
 -- ============================================================
--- TELEPORT — SAFE VERSION
+-- TELEPORT FUNCTIONS
 -- ============================================================
-local function stopNoclip()
-    isNoclipActive = false
-    if noclipConnection then noclipConnection:Disconnect(); noclipConnection = nil end
-    if lockConnection then lockConnection:Disconnect(); lockConnection = nil end
-end
-
 local function applyTeleport()
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
 
-    stopNoclip()
     SAVED_POSITION = hrp.CFrame
+    hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
 
-    -- 1) Set CFrame DULU (posisi valid sebelum noclip)
-    local targetCF = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
-    hrp.CFrame = targetCF
-
-    -- 2) Platform anti-void
     if PLATFORM_PART then PLATFORM_PART:Destroy() end
     PLATFORM_PART = Instance.new("Part")
     PLATFORM_PART.Name = "AntiVoidPlatform"
-    PLATFORM_PART.Size = Vector3.new(24, 1, 24)
+    PLATFORM_PART.Size = Vector3.new(20, 1, 20)
     PLATFORM_PART.Position = TARGET_POS + Vector3.new(0, -2.5, 0)
     PLATFORM_PART.Anchored = true
     PLATFORM_PART.CanCollide = true
     PLATFORM_PART.Transparency = 1
     PLATFORM_PART.Parent = workspace
 
-    -- 3) Lock HRP setiap frame — cegah jatuh ke void
-    lockConnection = RunService.Stepped:Connect(function()
+    isNoclipActive = true
+    if noclipConnection then noclipConnection:Disconnect() end
+    noclipConnection = RunService.Stepped:Connect(function()
         local c = LocalPlayer.Character
-        local h = c and c:FindFirstChild("HumanoidRootPart")
-        if h then
-            local dist = (h.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude
-            if dist > 6 then
-                h.CFrame = targetCF
-                h.AssemblyLinearVelocity = Vector3.zero
-            end
-        end
-    end)
-
-    -- 4) BARU aktifkan noclip setelah settle (biar server sync dulu)
-    task.spawn(function()
-        task.wait(0.25)
-        if not SNIPE.active and SAVED_POSITION == nil then return end
-        isNoclipActive = true
-        noclipConnection = RunService.Stepped:Connect(function()
-            local c = LocalPlayer.Character
-            if c and isNoclipActive then
-                for _, part in pairs(c:GetDescendants()) do
-                    if part:IsA("BasePart") and part.CanCollide then
-                        part.CanCollide = false
-                    end
+        if c and isNoclipActive then
+            for _, part in pairs(c:GetDescendants()) do
+                if part:IsA("BasePart") and part.CanCollide then
+                    part.CanCollide = false
                 end
             end
-        end)
+        end
     end)
 end
 
 local function revertTeleport()
-    stopNoclip()
+    isNoclipActive = false
+    if noclipConnection then noclipConnection:Disconnect(); noclipConnection = nil end
     if PLATFORM_PART then PLATFORM_PART:Destroy(); PLATFORM_PART = nil end
 
     local char = LocalPlayer.Character
@@ -3615,7 +3588,6 @@ local function revertTeleport()
     if hrp and SAVED_POSITION then
         hrp.CFrame = SAVED_POSITION
     end
-    SAVED_POSITION = nil
 end
 
 -- ============================================================
@@ -3696,9 +3668,8 @@ end
 local function normalizeRarity(rar)
     if not rar then return "Unknown" end
     local lower = string.lower(tostring(rar))
-    -- buang emoji, simbol aneh, angka, dash, underscore
-    lower = lower:gsub("[^%a%s]", " ")
-    lower = lower:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    lower = lower:gsub("^%s+", ""):gsub("%s+$", ""):gsub("[%(%[%)%]]", "")
+    lower = lower:gsub("^%s+", ""):gsub("%s+$", "")
 
     if lower:find("uncommon") or lower:find("tidakumum") then return "Uncommon" end
     if lower:find("ancient")  or lower:find("kuno")       then return "Ancient"  end
@@ -3746,6 +3717,7 @@ local function getAnimalInfo(name, directRarity)
             end
         end
     end
+
     if directRarity then return normalizeRarity(directRarity), nil end
     return "Unknown", nil
 end
@@ -3804,7 +3776,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOGIKA PENEMBAKAN (SPAM SHOOT + SANITIZED ID)
+-- LOGIKA PENEMBAKAN (SPAM SHOOT)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3825,25 +3797,20 @@ task.spawn(function()
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
                     if R and hrp then
-                        -- re-lock HRP kalau melenceng
-                        if (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 10 then
+                        
+                        if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
                             hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
                         end
                         
-                        -- SHOT FX: pakai posisi VALID (saved), bukan void
-                        if R.fx then
-                            local fxPos = (SAVED_POSITION and SAVED_POSITION.Position) or hrp.Position
-                            pcall(function() R.fx:FireServer(fxPos) end)
+                        if R.fx then 
+                            pcall(function() R.fx:FireServer(hrp.Position) end) 
                         end
                         
-                        -- SANITIZE ID → number
-                        local shootId = tonumber(target.id) or target.id
-                        
-                        -- SPAM SHOOT
+                        -- SPAM SHOOT LOGIC (15x tembakan)
                         task.spawn(function()
                             for i = 1, SPAM_AMOUNT do
                                 pcall(function() 
-                                    R.shoot:FireServer(shootId, true)
+                                    R.shoot:FireServer(target.id, true) 
                                 end)
                                 task.wait(SPAM_GAP)
                             end
@@ -3853,8 +3820,8 @@ task.spawn(function()
                         lastProcessTime = os.clock()
 
                         if DEBUG then
-                            print(string.format("[SNIPE] Spam Shoot %s (Rarity: %s | ID: %s→%s) | Spam: %dx",
-                                tostring(target.name), tostring(target.rarity), tostring(target.id), tostring(shootId), SPAM_AMOUNT))
+                            print(string.format("[SNIPE] Spam Shoot %s (Rarity: %s | ID: %s) | Spam: %dx",
+                                tostring(target.name), tostring(target.rarity), tostring(target.id), SPAM_AMOUNT))
                         end
                     else
                         table.insert(firingQueue, 1, target)
@@ -3863,8 +3830,8 @@ task.spawn(function()
                     end
                 else
                     if DEBUG then
-                        local reason = (age > STALE_AFTER) and "Basi" or "Filter berubah"
-                        print(string.format("[SNIPE] Skip %s (%s | age=%.2fs)", tostring(target.name), reason, age))
+                        local reason = (age > STALE_AFTER) and "Basi (>3s)" or "Filter berubah"
+                        print(string.format("[SNIPE] Skip %s (%s)", tostring(target.name), reason))
                     end
                 end
             end
@@ -3874,10 +3841,6 @@ task.spawn(function()
 end)
 
 local function queueAnimal(id, name, directRarity, directZone)
-    -- sanitize ID
-    local rawId = id
-    id = tonumber(id) or id
-    if id == nil then return end
     if inQueue[id] then return end
     local last = lastShot[id]
     if last and os.clock() - last < RETRY_AFTER then return end
@@ -3885,19 +3848,8 @@ local function queueAnimal(id, name, directRarity, directZone)
     local rar, zoneId = getAnimalInfo(name, directRarity)
     if directZone then zoneId = tonumber(directZone) or directZone end
 
-    if not isRaritySelected(rar) then
-        if DEBUG then
-            print(string.format("[SKIP-RAR] %s | parsed=%s | direct=%s | rawId=%s",
-                tostring(name), tostring(rar), tostring(directRarity), tostring(rawId)))
-        end
-        return
-    end
-    if not isZoneSelected(zoneId) then
-        if DEBUG then
-            print(string.format("[SKIP-ZONE] %s | zone=%s", tostring(name), tostring(zoneId)))
-        end
-        return
-    end
+    if not isRaritySelected(rar) then return end
+    if not isZoneSelected(zoneId) then return end
 
     local now = os.clock()
     local cleanedQueue = {}
@@ -3916,7 +3868,6 @@ local function queueAnimal(id, name, directRarity, directZone)
         rank = RARITY_RANK[rar] or 0, t = now
     })
     
-    -- sort stabil: rank tinggi dulu, lalu FIFO
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
@@ -4009,6 +3960,7 @@ local function stopSnipe()
     if SNIPE.spawnConn then SNIPE.spawnConn:Disconnect(); SNIPE.spawnConn = nil end
     SNIPE.connectedSpawn = nil
     if SNIPE.watchLoop then pcall(task.cancel, SNIPE.watchLoop); SNIPE.watchLoop = nil end
+    
     revertTeleport()
 end
 
@@ -4022,11 +3974,7 @@ local function startSnipe()
 
     applyTeleport()
 
-    -- BURST SCAN: tunggu server sync posisi dulu
     task.spawn(function()
-        task.wait(TELEPORT_SETTLE)
-        if not SNIPE.active then return end
-
         for _, delay in ipairs(SCAN_BURST_DELAYS) do
             if not SNIPE.active then return end
             if delay > 0 then task.wait(delay) end
@@ -4341,7 +4289,9 @@ local function loadSniperPanel()
                                     pcall(function() RM.watch:FireServer(buildZoneArray()) end)
                                 end
                             end
+                            
                             task.wait(0.3)
+                            
                             for _, delay in ipairs(SCAN_BURST_DELAYS) do
                                 if not SNIPE.active then return end
                                 if delay > 0 then task.wait(delay) end
@@ -4521,7 +4471,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v56 - Fixed Total Edition (Safe Teleport + Sanitized ID)")
+print("[SNIPE] v55 - Spam Shoot Edition (No More Miss)")
 
 end -- InstallSnipe
 InstallSnipe()
