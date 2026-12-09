@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v53 (GACOR MODE: 10x Scan + 4x Shot + No Slider)
+-- AUTO SNIPE v53.1 (GACOR SCAN: 10x Scan + 1x Shot + Fast Delay)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,13 +3519,13 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN (GACOR MODE) =====
 local DEBUG              = true
-local EGG_DELAY          = 1.5     -- FAST: 1 tembakan tiap 1.5s (dari 3.0)
+local EGG_DELAY          = 1.5     -- FAST: 1 tembakan tiap 1.5s
 local STALE_AFTER        = 3.0     -- Antrean > 3 detik langsung dibuang
-local WATCH_INTERVAL     = 0.2     -- Scan lebih rapat (dari 0.3)
+local WATCH_INTERVAL     = 0.2     -- Scan loop lebih rapat
 local ZONE_PROCESS_WAIT  = 2.0     -- Jeda baca zona
 local RETRY_AFTER        = 5       -- Cegah tembak ID yang sama
-local SHOT_COUNT         = 4       -- 4x tembak per hewan
-local SHOT_INTERVAL      = 0.06    -- Jeda 60ms antar tembakan
+local SHOT_COUNT         = 1       -- 1x tembak per hewan (single shot)
+local SHOT_INTERVAL      = 0.06    -- (tidak dipakai saat SHOT_COUNT=1)
 local SCAN_BURST_DELAYS  = {0, 0.08, 0.15, 0.25, 0.35, 0.5, 0.7, 0.9, 1.2, 1.5} -- 10x scan burst
 
 -- ===== TELEPORT CONFIG =====
@@ -3755,7 +3755,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOOP TEMBAK (4x FIRE)
+-- LOOP TEMBAK (1x FIRE per hewan)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3787,7 +3787,7 @@ task.spawn(function()
 
                         task.wait(0.08)
 
-                        -- 4x tembak beruntun (anti-miss maksimal)
+                        -- 1x tembak per hewan (single shot)
                         for shotIdx = 1, SHOT_COUNT do
                             pcall(function()
                                 R.shoot:FireServer(target.id, true)
@@ -3799,7 +3799,7 @@ task.spawn(function()
                         lastProcessTime = os.clock()
 
                         if DEBUG then
-                            print(string.format("[SNIPE] Tembak %s (Rarity: %s | Age: %.1fs | ID: %s) 4x",
+                            print(string.format("[SNIPE] Tembak %s (Rarity: %s | Age: %.1fs | ID: %s)",
                                 tostring(target.name), tostring(target.rarity), age, tostring(target.id)))
                         end
                     else
@@ -4313,7 +4313,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Instant Snipe (4x Fire)"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Instant Snipe (1x Fire)"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4334,9 +4334,9 @@ local function loadSniperPanel()
             local ok, err = startSnipe()
             if not ok then
                 descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Instant Snipe (4x Fire)"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Instant Snipe (1x Fire)"; descLabel.TextColor3 = Colors.SubText; return
             end
-            if DEBUG then print("[TOGGLE] Auto Snipe ON - GACOR MODE (4x fire per hewan)") end
+            if DEBUG then print("[TOGGLE] Auto Snipe ON - GACOR SCAN (1x fire per hewan)") end
         else
             stopSnipe()
             if DEBUG then print("[TOGGLE] Auto Snipe OFF - Returned") end
@@ -4349,7 +4349,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v53 - GACOR MODE (10x Scan + 4x Shot + Fast Delay) Loaded")
+print("[SNIPE] v53.1 - GACOR SCAN (10x Scan + 1x Shot + Fast Delay) Loaded")
 
 end -- InstallSnipe
 InstallSnipe()
