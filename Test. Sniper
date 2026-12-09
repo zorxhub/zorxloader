@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v57 (ORIGINAL UI + FIXED REMOTE ARGS)
+-- AUTO SNIPE v56 (Fixed Total — Teleport Safe + ID Sanitize)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,15 +3519,15 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 0.8      
-local STALE_AFTER        = 10.0     
-local WATCH_INTERVAL     = 0.15     
+local EGG_DELAY          = 1.5
+local STALE_AFTER        = 5.0     -- diperlonggar dari 3.0
+local WATCH_INTERVAL     = 0.3
 local ZONE_PROCESS_WAIT  = 2.0
-local RETRY_AFTER        = 5        
-local SHOT_COUNT         = 5        
-local SHOT_INTERVAL      = 0.08     
-local QUEUE_MAX          = 10       
-local SCAN_BURST_DELAYS  = {0, 0.1, 0.2, 0.4, 0.7, 1.0, 1.5}
+local RETRY_AFTER        = 5
+local SPAM_AMOUNT        = 15
+local SPAM_GAP           = 0.01
+local TELEPORT_SETTLE    = 0.45    -- tunggu server sync setelah teleport
+local SCAN_BURST_DELAYS  = {0, 0.05, 0.1, 0.2, 0.4, 0.7, 1.0, 1.5}
 
 -- ===== TELEPORT CONFIG =====
 local TARGET_POS         = Vector3.new(-2.0, -7.3, 23.4)
@@ -3535,6 +3535,7 @@ local SAVED_POSITION     = nil
 local PLATFORM_PART      = nil
 local isNoclipActive     = false
 local noclipConnection   = nil
+local lockConnection     = nil
 
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
@@ -3543,47 +3544,98 @@ local SNIPE = {
 }
 
 -- ============================================================
--- TELEPORT FUNCTIONS
+-- TELEPORT — SAFE VERSION
 -- ============================================================
+local function stopNoclip()
+    isNoclipActive = false
+    if noclipConnection then noclipConnection:Disconnect(); noclipConnection = nil end
+    if lockConnection then lockConnection:Disconnect(); lockConnection = nil end
+end
+
 local function applyTeleport()
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    SAVED_POSITION = hrp.CFrame
-    hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
 
+    stopNoclip()
+    SAVED_POSITION = hrp.CFrame
+
+    -- 1) Set CFrame DULU (posisi valid sebelum noclip)
+    local targetCF = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
+    hrp.CFrame = targetCF
+
+    -- 2) Platform anti-void
     if PLATFORM_PART then PLATFORM_PART:Destroy() end
     PLATFORM_PART = Instance.new("Part")
     PLATFORM_PART.Name = "AntiVoidPlatform"
-    PLATFORM_PART.Size = Vector3.new(20, 1, 20)
+    PLATFORM_PART.Size = Vector3.new(24, 1, 24)
     PLATFORM_PART.Position = TARGET_POS + Vector3.new(0, -2.5, 0)
     PLATFORM_PART.Anchored = true
     PLATFORM_PART.CanCollide = true
     PLATFORM_PART.Transparency = 1
     PLATFORM_PART.Parent = workspace
 
-    isNoclipActive = true
-    if noclipConnection then noclipConnection:Disconnect() end
-    noclipConnection = RunService.Stepped:Connect(function()
+    -- 3) Lock HRP setiap frame — cegah jatuh ke void
+    lockConnection = RunService.Stepped:Connect(function()
         local c = LocalPlayer.Character
-        if c and isNoclipActive then
-            for _, part in pairs(c:GetDescendants()) do
-                if part:IsA("BasePart") and part.CanCollide then
-                    part.CanCollide = false
-                end
+        local h = c and c:FindFirstChild("HumanoidRootPart")
+        if h then
+            local dist = (h.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude
+            if dist > 6 then
+                h.CFrame = targetCF
+                h.AssemblyLinearVelocity = Vector3.zero
             end
         end
+    end)
+
+    -- 4) BARU aktifkan noclip setelah settle (biar server sync dulu)
+    task.spawn(function()
+        task.wait(0.25)
+        if not SNIPE.active and SAVED_POSITION == nil then return end
+        isNoclipActive = true
+        noclipConnection = RunService.Stepped:Connect(function()
+            local c = LocalPlayer.Character
+            if c and isNoclipActive then
+                for _, part in pairs(c:GetDescendants()) do
+                    if part:IsA("BasePart") and part.CanCollide then
+                        part.CanCollide = false
+                    end
+                end
+            end
+        end)
     end)
 end
 
 local function revertTeleport()
-    isNoclipActive = false
-    if noclipConnection then noclipConnection:Disconnect(); noclipConnection = nil end
+    stopNoclip()
     if PLATFORM_PART then PLATFORM_PART:Destroy(); PLATFORM_PART = nil end
+
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if hrp and SAVED_POSITION then hrp.CFrame = SAVED_POSITION end
+    if hrp and SAVED_POSITION then
+        hrp.CFrame = SAVED_POSITION
+    end
+    SAVED_POSITION = nil
 end
+
+-- ============================================================
+-- SLIDER STATE
+-- ============================================================
+local sliderDragState = { active = false, applyFn = nil }
+
+RunService.RenderStepped:Connect(function()
+    local st = sliderDragState
+    if st.active and st.applyFn then
+        pcall(st.applyFn, UserInputService:GetMouseLocation().X)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        sliderDragState.active = false
+    end
+end)
 
 -- ============================================================
 -- REMOTES
@@ -3630,7 +3682,7 @@ local ZONE_DATA = {
     [18] = { name = "Alien Planet", rarities = { Ancient={"Float Beast"}, Divine={"Alien Hound","Hammer Raptor"}, Ethereal={"Six-Arm Ape","Nebula Ray"}, Cosmic={"Acid Rex","Plasma Dragon"}, Eternal={"Antenna Elk"} }},
 }
 
-local RARITY_LIST = {"Event","Mystery","Immortal","Cosmic","Eternal","Ethereal","Divine","Ancient","Secret","Mythic","Legendary","Epic","Rare","Uncommon","Common"}
+local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
 local RARITY_RANK = {}
 for i, r in ipairs(RARITY_LIST) do RARITY_RANK[r] = i end
 
@@ -3644,23 +3696,26 @@ end
 local function normalizeRarity(rar)
     if not rar then return "Unknown" end
     local lower = string.lower(tostring(rar))
-    lower = lower:gsub("^%s+", ""):gsub("%s+$", ""):gsub("[%(%[%)%]]", "")
-    lower = lower:gsub("^%s+", ""):gsub("%s+$", "")
-    if lower:find("uncommon") then return "Uncommon" end
-    if lower:find("ancient")  then return "Ancient"  end
-    if lower:find("secret")   then return "Secret"   end
-    if lower:find("divine")   then return "Divine"   end
-    if lower:find("ethereal") then return "Ethereal" end
-    if lower:find("eternal")  then return "Eternal"  end
-    if lower:find("cosmic")   then return "Cosmic"   end
+    -- buang emoji, simbol aneh, angka, dash, underscore
+    lower = lower:gsub("[^%a%s]", " ")
+    lower = lower:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+
+    if lower:find("uncommon") or lower:find("tidakumum") then return "Uncommon" end
+    if lower:find("ancient")  or lower:find("kuno")       then return "Ancient"  end
+    if lower:find("secret")   or lower:find("rahasia")    then return "Secret"   end
+    if lower:find("divine")   or lower:find("ilahi")      then return "Divine"   end
+    if lower:find("ethereal") or lower:find("astral")     then return "Ethereal" end
+    if lower:find("eternal")  or lower:find("abadi")      then return "Eternal"  end
+    if lower:find("cosmic")   or lower:find("kosmik")     then return "Cosmic"   end
     if lower:find("immortal") then return "Immortal" end
-    if lower:find("mythic")   then return "Mythic"   end
-    if lower:find("legendary")then return "Legendary"end
-    if lower:find("epic")     then return "Epic"     end
-    if lower:find("rare")     then return "Rare"     end
-    if lower:find("common")   then return "Common"   end
-    if lower:find("event")    then return "Event"    end
-    if lower:find("mystery")  then return "Mystery"  end
+    if lower:find("mythic")   or lower:find("mitos")      then return "Mythic"   end
+    if lower:find("legendary")or lower:find("legenda")    then return "Legendary"end
+    if lower:find("epic")     or lower:find("epik")       then return "Epic"     end
+    if lower:find("rare")     or lower:find("langka")     then return "Rare"     end
+    if lower:find("common")   or lower:find("umum")       then return "Common"   end
+    if lower:find("event")                                then return "Event"    end
+    if lower:find("mystery")                              then return "Mystery"  end
+
     return (lower:gsub("^%l", string.upper))
 end
 
@@ -3681,11 +3736,14 @@ local function getAnimalInfo(name, directRarity)
             local rar = ANIMAL_RARITY_MAP[cName]
             local zone = ANIMAL_ZONE_MAP[cName]
             if rar then return rar, zone end
+
             local bestKey
             for k in pairs(ANIMAL_RARITY_MAP) do
                 if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then bestKey = k end
             end
-            if bestKey then return ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey] end
+            if bestKey then
+                return ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey]
+            end
         end
     end
     if directRarity then return normalizeRarity(directRarity), nil end
@@ -3693,14 +3751,15 @@ local function getAnimalInfo(name, directRarity)
 end
 
 -- ============================================================
--- RARITY FILTER
+-- PERFECT RARITY FILTER
 -- ============================================================
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
-    if count == 0 then return true end 
-
+    if count == 0 then return true end
+    
     local normRar = normalizeRarity(rar)
+    
     if normRar == "Unknown" then
         if rar then
             local rawLower = string.lower(tostring(rar)):gsub("[^a-z0-9]", "")
@@ -3715,9 +3774,14 @@ local function isRaritySelected(rar)
         end
         return false
     end
-
+    
     for selRar, isOn in pairs(SNIPE.rarities) do
-        if isOn and normalizeRarity(selRar) == normRar then return true end
+        if isOn then
+            local normSel = normalizeRarity(selRar)
+            if normSel == normRar then 
+                return true 
+            end
+        end
     end
     return false
 end
@@ -3740,53 +3804,68 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- LOOP TEMBAK (FIXED REMOTE + PRIORITY)
+-- LOGIKA PENEMBAKAN (SPAM SHOOT + SANITIZED ID)
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
-
-local function executeShoot(target)
-    if not SNIPE.active then return end
-    local R = getRemotes()
-    local char = LocalPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-
-    if R and hrp then
-        lastShot[target.id] = os.clock()
-        inQueue[target.id] = nil
-
-        if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
-            hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
-        end
-
-        if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
-        task.wait(0.08)
-
-        for shotIdx = 1, SHOT_COUNT do
-            -- FIX: PAKAI (ID, true)
-            pcall(function() R.shoot:FireServer(target.id, true) end)
-            if shotIdx < SHOT_COUNT then task.wait(SHOT_INTERVAL) end
-        end
-
-        if DEBUG then
-            print(string.format("%s | %s | %s", string.upper(target.name), string.upper(target.rarity), tostring(target.id)))
-        end
-    end
-end
 
 task.spawn(function()
     while true do
         if SNIPE.active and #firingQueue > 0 then
             local now = os.clock()
+            
             if now - lastProcessTime >= EGG_DELAY then
                 local target = table.remove(firingQueue, 1)
-                local age = os.clock() - target.t
-                lastProcessTime = now
+                inQueue[target.id] = nil
+                local age = now - target.t
 
                 if age <= STALE_AFTER and isRaritySelected(target.rarity) and isZoneSelected(target.zoneId) then
-                    executeShoot(target)
+                    local R = getRemotes()
+                    local char = LocalPlayer.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+                    if R and hrp then
+                        -- re-lock HRP kalau melenceng
+                        if (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 10 then
+                            hrp.CFrame = CFrame.new(TARGET_POS + Vector3.new(0, 3, 0))
+                        end
+                        
+                        -- SHOT FX: pakai posisi VALID (saved), bukan void
+                        if R.fx then
+                            local fxPos = (SAVED_POSITION and SAVED_POSITION.Position) or hrp.Position
+                            pcall(function() R.fx:FireServer(fxPos) end)
+                        end
+                        
+                        -- SANITIZE ID → number
+                        local shootId = tonumber(target.id) or target.id
+                        
+                        -- SPAM SHOOT
+                        task.spawn(function()
+                            for i = 1, SPAM_AMOUNT do
+                                pcall(function() 
+                                    R.shoot:FireServer(shootId, true)
+                                end)
+                                task.wait(SPAM_GAP)
+                            end
+                        end)
+                        
+                        lastShot[target.id] = os.clock()
+                        lastProcessTime = os.clock()
+
+                        if DEBUG then
+                            print(string.format("[SNIPE] Spam Shoot %s (Rarity: %s | ID: %s→%s) | Spam: %dx",
+                                tostring(target.name), tostring(target.rarity), tostring(target.id), tostring(shootId), SPAM_AMOUNT))
+                        end
+                    else
+                        table.insert(firingQueue, 1, target)
+                        inQueue[target.id] = true
+                        task.wait(0.1)
+                    end
                 else
-                    inQueue[target.id] = nil
+                    if DEBUG then
+                        local reason = (age > STALE_AFTER) and "Basi" or "Filter berubah"
+                        print(string.format("[SNIPE] Skip %s (%s | age=%.2fs)", tostring(target.name), reason, age))
+                    end
                 end
             end
         end
@@ -3795,6 +3874,10 @@ task.spawn(function()
 end)
 
 local function queueAnimal(id, name, directRarity, directZone)
+    -- sanitize ID
+    local rawId = id
+    id = tonumber(id) or id
+    if id == nil then return end
     if inQueue[id] then return end
     local last = lastShot[id]
     if last and os.clock() - last < RETRY_AFTER then return end
@@ -3802,17 +3885,21 @@ local function queueAnimal(id, name, directRarity, directZone)
     local rar, zoneId = getAnimalInfo(name, directRarity)
     if directZone then zoneId = tonumber(directZone) or directZone end
 
-    if not isRaritySelected(rar) then return end
-    if not isZoneSelected(zoneId) then return end
-
-    local now = os.clock()
-    local targetData = { id = id, name = name, rarity = rar, zoneId = zoneId, rank = RARITY_RANK[rar] or 0, t = now }
-
-    if targetData.rank >= RARITY_RANK["Divine"] then
-        task.spawn(function() executeShoot(targetData) end)
+    if not isRaritySelected(rar) then
+        if DEBUG then
+            print(string.format("[SKIP-RAR] %s | parsed=%s | direct=%s | rawId=%s",
+                tostring(name), tostring(rar), tostring(directRarity), tostring(rawId)))
+        end
+        return
+    end
+    if not isZoneSelected(zoneId) then
+        if DEBUG then
+            print(string.format("[SKIP-ZONE] %s | zone=%s", tostring(name), tostring(zoneId)))
+        end
         return
     end
 
+    local now = os.clock()
     local cleanedQueue = {}
     for _, q in ipairs(firingQueue) do
         if now - q.t <= STALE_AFTER then
@@ -3824,19 +3911,16 @@ local function queueAnimal(id, name, directRarity, directZone)
     firingQueue = cleanedQueue
 
     inQueue[id] = true
-    table.insert(firingQueue, targetData)
-
+    table.insert(firingQueue, {
+        id = id, name = name, rarity = rar, zoneId = zoneId,
+        rank = RARITY_RANK[rar] or 0, t = now
+    })
+    
+    -- sort stabil: rank tinggi dulu, lalu FIFO
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
     end)
-
-    if #firingQueue > QUEUE_MAX then
-        for i = #firingQueue, QUEUE_MAX + 1, -1 do
-            local removed = table.remove(firingQueue, i)
-            inQueue[removed.id] = nil
-        end
-    end
 end
 
 -- ============================================================
@@ -3844,7 +3928,7 @@ end
 -- ============================================================
 local function extractAnimals(v, depth)
     if type(v) ~= "table" or depth > 4 then return end
-
+    
     local id = v.Id or v.id or v.ID or v.uid or v.UID
     local name = v.Name or v.name or v.AnimalName or v.animalName or v.PetName
     local rarity = v.Rarity or v.rarity or v.RarityName
@@ -3864,10 +3948,10 @@ local function extractAnimals(v, depth)
         queueAnimal(id, name or "Unknown", rarity, zone)
         return
     end
-
-    for _, child in pairs(v) do
+    
+    for _, child in pairs(v) do 
         if type(child) == "table" then
-            extractAnimals(child, depth + 1)
+            extractAnimals(child, depth + 1) 
         end
     end
 end
@@ -3910,8 +3994,7 @@ buildZoneArray = function()
         end
     end
     if #zonesArr == 0 then for i = 1, 18 do table.insert(zonesArr, i) end end
-    -- FIX: NESTED TABLE {{1, 2, 3}}
-    return {zonesArr} 
+    return zonesArr
 end
 
 -- ============================================================
@@ -3936,9 +4019,14 @@ local function startSnipe()
     lastScan = 0
     SNIPE.zoneProcessingUntil = 0
     connectSpawn()
+
     applyTeleport()
 
+    -- BURST SCAN: tunggu server sync posisi dulu
     task.spawn(function()
+        task.wait(TELEPORT_SETTLE)
+        if not SNIPE.active then return end
+
         for _, delay in ipairs(SCAN_BURST_DELAYS) do
             if not SNIPE.active then return end
             if delay > 0 then task.wait(delay) end
@@ -3968,14 +4056,18 @@ local function startSnipe()
 end
 
 -- ============================================================
--- PANEL UI (ORIGINAL STYLE)
+-- PANEL UI
 -- ============================================================
 local function loadSniperPanel()
+    sliderDragState.active = false
+    sliderDragState.applyFn = nil
+
     clearContent()
     local order = 1
     local zPopupVisible, rPopupVisible = false, false
     local zPopupFrame, rPopupFrame = nil, nil
     local cachedRarityButtons = {}
+
     local refreshRarityPopup = nil
 
     local function closePopups()
@@ -4014,8 +4106,9 @@ local function loadSniperPanel()
 
     local drDesc = Instance.new("TextLabel")
     drDesc.Size = UDim2.new(1, -145, 0, 12); drDesc.Position = UDim2.new(0, 10, 0, 22)
-    drDesc.BackgroundTransparency = 1; drDesc.Text = "Select Zone Snipe"; drDesc.TextColor3 = Colors.SubText
-    drDesc.Font = Enum.Font.Gotham; drDesc.TextSize = 9; drDesc.TextXAlignment = Enum.TextXAlignment.Left; drDesc.Parent = dropdownRow
+    drDesc.BackgroundTransparency = 1; drDesc.Text = "Select Zone Snipe"
+    drDesc.TextColor3 = Colors.SubText; drDesc.Font = Enum.Font.Gotham; drDesc.TextSize = 9
+    drDesc.TextXAlignment = Enum.TextXAlignment.Left; drDesc.Parent = dropdownRow
 
     local dropBox = Instance.new("TextButton")
     dropBox.Size = UDim2.new(0, 125, 0, 24); dropBox.Position = UDim2.new(1, -135, 0.5, -12)
@@ -4054,7 +4147,7 @@ local function loadSniperPanel()
     end
 
     local function applyZoneItemStyle(item, isSelected, zoneName)
-        item.Text = (isSelected and "[X] " or "[  ] ") .. zoneName
+        item.Text = (isSelected and "✓  " or "    ") .. zoneName
         item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
         item.BackgroundTransparency = isSelected and 0 or 1
         item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
@@ -4105,6 +4198,7 @@ local function loadSniperPanel()
 
                 local myToken = os.clock() + ZONE_PROCESS_WAIT
                 SNIPE.zoneProcessingUntil = myToken
+                if DEBUG then print(string.format("[ZONE] '%s' toggled | tunggu %.1fs", tostring(zoneName), ZONE_PROCESS_WAIT)) end
 
                 task.spawn(function()
                     task.wait(ZONE_PROCESS_WAIT)
@@ -4112,6 +4206,7 @@ local function loadSniperPanel()
                     SNIPE.zoneProcessingUntil = 0
                     lastScan = 0
                     forceScan(0)
+                    if DEBUG then print("[ZONE] Scan ulang setelah proses (fast)") end
                 end)
             end)
         end
@@ -4200,7 +4295,7 @@ local function loadSniperPanel()
     local function applyRarityStyle(btn, rar)
         if not btn or not rar then return end
         local isSelected = SNIPE.rarities[rar] == true
-        btn.Text = (isSelected and "[X] " or "[  ] ") .. string.upper(tostring(rar))
+        btn.Text = (isSelected and "✓  " or "    ") .. tostring(rar)
         btn.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
         btn.BackgroundTransparency = isSelected and 0 or 1
         btn.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
@@ -4227,7 +4322,7 @@ local function loadSniperPanel()
                     for _, btn in ipairs(cachedRarityButtons) do
                         applyRarityStyle(btn, btn:GetAttribute("RarityName"))
                     end
-
+                    
                     if SNIPE.active then
                         firingQueue = {}
                         inQueue = {}
@@ -4235,7 +4330,18 @@ local function loadSniperPanel()
                         lastScan = 0
                         SNIPE.zoneProcessingUntil = 0
                         connectSpawn()
+                        
                         task.spawn(function()
+                            for _, delay in ipairs(SCAN_BURST_DELAYS) do
+                                if not SNIPE.active then return end
+                                if delay > 0 then task.wait(delay) end
+                                local RM = getRemotes()
+                                if RM and buildZoneArray then
+                                    if SNIPE.connectedSpawn ~= RM.spawn then connectSpawn() end
+                                    pcall(function() RM.watch:FireServer(buildZoneArray()) end)
+                                end
+                            end
+                            task.wait(0.3)
                             for _, delay in ipairs(SCAN_BURST_DELAYS) do
                                 if not SNIPE.active then return end
                                 if delay > 0 then task.wait(delay) end
@@ -4247,6 +4353,8 @@ local function loadSniperPanel()
                             end
                         end)
                     end
+                    
+                    if DEBUG then print(string.format("[RARITY] %s toggled -> Hybrid Brutal Scan", tostring(rar))) end
                 end)
             end
         end
@@ -4291,7 +4399,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Instant Match Engine"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Instant Snipe"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4299,8 +4407,8 @@ local function loadSniperPanel()
     local toggle = Instance.new("TextButton")
     toggle.Size = UDim2.new(0, 24, 0, 24); toggle.AnchorPoint = Vector2.new(1, 0.5); toggle.Position = UDim2.new(1, -10, 0.5, 0)
     toggle.BackgroundColor3 = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
-    toggle.BorderSizePixel = 0; toggle.Text = enabled and "[X]" or ""; toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
-    toggle.Font = Enum.Font.GothamBlack; toggle.TextSize = 12; toggle.AutoButtonColor = false; toggle.ZIndex = 5; toggle.Parent = card
+    toggle.BorderSizePixel = 0; toggle.Text = enabled and "✓" or ""; toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
+    toggle.Font = Enum.Font.GothamBlack; toggle.TextSize = 16; toggle.AutoButtonColor = false; toggle.ZIndex = 5; toggle.Parent = card
     Instance.new("UICorner", toggle).CornerRadius = UDim.new(0, 6)
     local toggleStroke = Instance.new("UIStroke", toggle); toggleStroke.Color = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     toggleStroke.Thickness = 1.25; toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; toggleStroke.Parent = toggle
@@ -4311,25 +4419,111 @@ local function loadSniperPanel()
         if isOn then
             local ok, err = startSnipe()
             if not ok then
-                descLabel.Text = "[!] " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Instant Match Engine"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
+                descLabel.Text = "Live Scan (repeat)"; descLabel.TextColor3 = Colors.SubText; return
             end
-            if DEBUG then print("SYSTEM | ON") end
+            if DEBUG then print("[TOGGLE] Auto Snipe ON - Teleported to target zone") end
         else
             stopSnipe()
-            if DEBUG then print("SYSTEM | OFF") end
+            if DEBUG then print("[TOGGLE] Auto Snipe OFF - Returned to original position") end
         end
-        toggle.Text = isOn and "[X]" or ""
+        toggle.Text = isOn and "✓" or ""
         toggle.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
         toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
+    end)
+
+    -- ===== SLIDER KECEPATAN =====
+    local sliderRow = Instance.new("Frame")
+    sliderRow.Size = UDim2.new(1, -10, 0, 46); sliderRow.BackgroundColor3 = Colors.Slot
+    sliderRow.BorderSizePixel = 0; sliderRow.LayoutOrder = order; order += 1; sliderRow.Parent = Scroll
+    Instance.new("UICorner", sliderRow).CornerRadius = UDim.new(0, 8)
+    local sliderStroke = Instance.new("UIStroke", sliderRow); sliderStroke.Color = ThemeColors[ActiveTheme].border
+    sliderStroke.Thickness = 1; sliderStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; sliderStroke.Parent = sliderRow
+    if registerBorder then registerBorder(sliderStroke) end
+
+    local sliderTitle = Instance.new("TextLabel")
+    sliderTitle.Size = UDim2.new(1, -20, 0, 16); sliderTitle.Position = UDim2.new(0, 10, 0, 6)
+    sliderTitle.BackgroundTransparency = 1; sliderTitle.Text = "Sniper delay settings"; sliderTitle.TextColor3 = Colors.Text
+    sliderTitle.Font = Enum.Font.GothamMedium; sliderTitle.TextSize = 10; sliderTitle.TextXAlignment = Enum.TextXAlignment.Left
+    sliderTitle.Parent = sliderRow
+
+    local speedText = Instance.new("TextLabel")
+    speedText.Size = UDim2.new(0, 100, 0, 16); speedText.Position = UDim2.new(1, -110, 0, 6)
+    speedText.BackgroundTransparency = 1; speedText.Text = string.format("Jeda: %.1fs", EGG_DELAY); speedText.TextColor3 = Colors.SubText
+    speedText.Font = Enum.Font.Gotham; speedText.TextSize = 10; speedText.TextXAlignment = Enum.TextXAlignment.Right
+    speedText.Parent = sliderRow
+
+    local barBg = Instance.new("Frame")
+    barBg.Size = UDim2.new(1, -20, 0, 8); barBg.Position = UDim2.new(0, 10, 0, 28)
+    barBg.BackgroundColor3 = Color3.fromRGB(30, 30, 38); barBg.BorderSizePixel = 0
+    barBg.Parent = sliderRow
+    Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 4)
+
+    local SLIDER_MIN, SLIDER_MAX = 0.5, 5.0
+    local barFill = Instance.new("Frame")
+    local initPct = math.clamp((EGG_DELAY - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN), 0, 1)
+    barFill.Size = UDim2.new(initPct, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
+    barFill.BorderSizePixel = 0; barFill.Parent = barBg
+    Instance.new("UICorner", barFill).CornerRadius = UDim.new(0, 4)
+
+    local knob = Instance.new("TextButton")
+    knob.Size = UDim2.new(0, 16, 0, 16); knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.Position = UDim2.new(initPct, 0, 0.5, 0); knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0; knob.Text = ""; knob.AutoButtonColor = false
+    knob.Parent = barBg
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local function applyFromX(mouseX)
+        if not barBg.Parent then return end
+        local barAbsX = barBg.AbsolutePosition.X
+        local barWidth = barBg.AbsoluteSize.X
+        if barWidth <= 0 then return end
+        local pct = math.clamp((mouseX - barAbsX) / barWidth, 0, 1)
+
+        knob.Position = UDim2.new(pct, 0, 0.5, 0)
+        barFill.Size = UDim2.new(pct, 0, 1, 0)
+
+        local newDelay = SLIDER_MIN + (SLIDER_MAX - SLIDER_MIN) * pct
+        newDelay = math.floor(newDelay * 10 + 0.5) / 10
+
+        EGG_DELAY = newDelay
+        speedText.Text = string.format("Jeda: %.1fs", newDelay)
+
+        if newDelay < 1.5 then
+            barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
+            speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
+        else
+            barFill.BackgroundColor3 = Color3.fromRGB(150, 150, 255)
+            speedText.TextColor3 = Colors.SubText
+        end
+    end
+
+    if EGG_DELAY < 1.5 then
+        barFill.BackgroundColor3 = Color3.fromRGB(255, 120, 90)
+        speedText.TextColor3 = Color3.fromRGB(255, 150, 120)
+    end
+
+    sliderDragState.applyFn = applyFromX
+
+    knob.MouseButton1Down:Connect(function()
+        sliderDragState.active = true
+        applyFromX(UserInputService:GetMouseLocation().X)
+    end)
+
+    barBg.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            sliderDragState.active = true
+            applyFromX(UserInputService:GetMouseLocation().X)
+        end
     end)
 
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SYSTEM] v57 - Original UI + Fixed Remotes Loaded")
+print("[SNIPE] v56 - Fixed Total Edition (Safe Teleport + Sanitized ID)")
 
-end
+end -- InstallSnipe
 InstallSnipe()
 
 --============================================================
