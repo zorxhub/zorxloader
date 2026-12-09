@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v53.6 (INSTANT FIRE FOR HIGH RARITY)
+-- AUTO SNIPE v54.1 (CLEAN CONSOLE)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3521,9 +3521,9 @@ selectedZones = selectedZones or {}
 local DEBUG              = true
 local EGG_DELAY          = 0.8      
 local STALE_AFTER        = 10.0     
-local WATCH_INTERVAL     = 0.15     -- Scan lebih rapat
+local WATCH_INTERVAL     = 0.15     
 local ZONE_PROCESS_WAIT  = 2.0
-local RETRY_AFTER        = 3        -- ⭐ Dipercepat (dari 10s), biar gampang nembak ulang kalau server desync
+local RETRY_AFTER        = 5        
 local SHOT_COUNT         = 6        
 local SHOT_INTERVAL      = 0.06     
 local QUEUE_MAX          = 10       
@@ -3607,7 +3607,7 @@ local function getRemotes()
 end
 
 -- ============================================================
--- DATA ZONA & RARITY
+-- DATABASE ZONA & RARITY
 -- ============================================================
 local ZONE_DATA = {
     [1] = { name = "Farm", rarities = { Common={"Chick","Bunny","Pig"}, Uncommon={"Sheep","Horse","Cow"}, Rare={"Scarecrow","Bull"} }},
@@ -3630,7 +3630,7 @@ local ZONE_DATA = {
     [18] = { name = "Alien Planet", rarities = { Ancient={"Float Beast"}, Divine={"Alien Hound","Hammer Raptor"}, Ethereal={"Six-Arm Ape","Nebula Ray"}, Cosmic={"Acid Rex","Plasma Dragon"}, Eternal={"Antenna Elk"} }},
 }
 
-local RARITY_LIST = {"Common","Uncommon","Rare","Epic","Legendary","Mythic","Secret","Ancient","Divine","Ethereal","Eternal","Cosmic","Immortal","Mystery","Event"}
+local RARITY_LIST = {"Event","Mystery","Immortal","Cosmic","Eternal","Ethereal","Divine","Ancient","Secret","Mythic","Legendary","Epic","Rare","Uncommon","Common"}
 local RARITY_RANK = {}
 for i, r in ipairs(RARITY_LIST) do RARITY_RANK[r] = i end
 
@@ -3698,22 +3698,9 @@ end
 local function isRaritySelected(rar)
     local count = 0
     for _, v in pairs(SNIPE.rarities) do if v then count += 1 end end
-    if count == 0 then return true end
+    if count == 0 then return true end 
     local normRar = normalizeRarity(rar)
-    if normRar == "Unknown" then
-        if rar then
-            local rawLower = string.lower(tostring(rar)):gsub("[^a-z0-9]", "")
-            for selRar, isOn in pairs(SNIPE.rarities) do
-                if isOn then
-                    local rawSel = string.lower(tostring(selRar)):gsub("[^a-z0-9]", "")
-                    if rawLower ~= "" and rawSel ~= "" and (rawLower:find(rawSel, 1, true) or rawSel:find(rawLower, 1, true)) then
-                        return true
-                    end
-                end
-            end
-        end
-        return false
-    end
+    if normRar == "Unknown" then return false end
     for selRar, isOn in pairs(SNIPE.rarities) do
         if isOn and normalizeRarity(selRar) == normRar then return true end
     end
@@ -3738,7 +3725,7 @@ local lastScan = 0
 local forceScan
 
 -- ============================================================
--- ⭐ LOOP TEMBAK & INSTANT SHOOT
+-- LOGIKA TEMBAK
 -- ============================================================
 local firingQueue, inQueue, lastShot = {}, {}, {}
 local lastProcessTime = 0
@@ -3765,10 +3752,9 @@ local function executeShoot(target, isPriority)
             if shotIdx < SHOT_COUNT then task.wait(SHOT_INTERVAL) end
         end
 
+        -- LOG BERSIH: HEWAN | RARITY | ID
         if DEBUG then
-            local tag = isPriority and "[INSTANT] " or "[QUEUE] "
-            print(string.format("%s✓ %s x%d | Rarity: %s | ID: %s",
-                tag, tostring(target.name), SHOT_COUNT, tostring(target.rarity), tostring(target.id)))
+            print(string.format("%s | %s | %s", string.upper(target.name), string.upper(target.rarity), tostring(target.id)))
         end
     end
 end
@@ -3800,22 +3786,23 @@ local function queueAnimal(id, name, directRarity, directZone)
 
     local rar, zoneId = getAnimalInfo(name, directRarity)
     if directZone then zoneId = tonumber(directZone) or directZone end
+    
+    -- Langsung skip tanpa log apapun kalau tidak cocok
     if not isRaritySelected(rar) then return end
     if not isZoneSelected(zoneId) then return end
 
     local now = os.clock()
     local targetData = { id = id, name = name, rarity = rar, zoneId = zoneId, rank = RARITY_RANK[rar] or 0, t = now }
 
-    -- ⭐ INSTANT FIRE: Jika Divine ke atas, tembak LANGSUNG tanpa antre!
+    -- PRIORITY INSTANT (Divine ke atas)
     if targetData.rank >= RARITY_RANK["Divine"] then
-        if DEBUG then print(string.format("[SCAN] Menemukan %s (%s)! Langsung tembak!", tostring(name), tostring(rar))) end
         task.spawn(function()
             executeShoot(targetData, true)
         end)
         return
     end
 
-    -- Queue untuk rarity bawah Divine
+    -- QUEUE untuk rarity bawah
     local cleanedQueue = {}
     for _, q in ipairs(firingQueue) do
         if now - q.t <= STALE_AFTER then
@@ -3928,7 +3915,7 @@ local function stopSnipe()
 end
 
 local function startSnipe()
-    local R = getRemotes(); if not R then return false, "Remote tidak ada!" end
+    local R = getRemotes(); if not R then return false, "No Remote" end
     stopSnipe()
     SNIPE.active = true
     lastScan = 0
@@ -4048,11 +4035,11 @@ local function loadSniperPanel()
 
     local function updateZoneDisplay()
         local count = 0; for _, isSel in pairs(selectedZones) do if isSel then count += 1 end end
-        dropBox.Text = (count == 0) and "Pilih Zona" or (tostring(count) .. " Zona dipilih")
+        dropBox.Text = (count == 0) and "Select Zone" or (tostring(count) .. " Zones")
     end
 
     local function applyZoneItemStyle(item, isSelected, zoneName)
-        item.Text = (isSelected and "✓  " or "    ") .. zoneName
+        item.Text = (isSelected and "[X] " or "[  ] ") .. zoneName
         item.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
         item.BackgroundTransparency = isSelected and 0 or 1
         item.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
@@ -4130,7 +4117,7 @@ local function loadSniperPanel()
 
     local rrDesc = Instance.new("TextLabel")
     rrDesc.Size = UDim2.new(1, -145, 0, 12); rrDesc.Position = UDim2.new(0, 10, 0, 22)
-    rrDesc.BackgroundTransparency = 1; rrDesc.Text = "Select Rarity (instant)"; rrDesc.TextColor3 = Colors.SubText
+    rrDesc.BackgroundTransparency = 1; rrDesc.Text = "Select Rarity Priority"; rrDesc.TextColor3 = Colors.SubText
     rrDesc.Font = Enum.Font.Gotham; rrDesc.TextSize = 9; rrDesc.TextXAlignment = Enum.TextXAlignment.Left; rrDesc.Parent = rarRow
 
     local rBox = Instance.new("TextButton")
@@ -4175,13 +4162,13 @@ local function loadSniperPanel()
 
     local function updateRarityDisplay()
         local count = 0; for _, sel in pairs(SNIPE.rarities) do if sel then count += 1 end end
-        rBox.Text = (count == 0) and "Select Rarity" or (tostring(count) .. " Rarity Selected")
+        rBox.Text = (count == 0) and "Select Rarity" or (tostring(count) .. " Rarity")
     end
 
     local function applyRarityStyle(btn, rar)
         if not btn or not rar then return end
         local isSelected = SNIPE.rarities[rar] == true
-        btn.Text = (isSelected and "✓  " or "    ") .. tostring(rar)
+        btn.Text = (isSelected and "[X] " or "[  ] ") .. string.upper(tostring(rar))
         btn.BackgroundColor3 = isSelected and Color3.fromRGB(205, 205, 212) or Color3.fromRGB(43, 43, 52)
         btn.BackgroundTransparency = isSelected and 0 or 1
         btn.TextColor3 = isSelected and Color3.fromRGB(28, 28, 34) or Colors.Text
@@ -4245,7 +4232,7 @@ local function loadSniperPanel()
     updateRarityDisplay()
 
     -- ===== AUTOMATIC SNIPE =====
-    createUiOnlySectionLabel("Automatic Snipe", order); order += 1
+    createUiOnlySectionLabel("AUTOMATIC SNIPE", order); order += 1
     local card = Instance.new("Frame")
     card.Size = UDim2.new(1, -10, 0, 44); card.BackgroundColor3 = Colors.Slot
     card.BorderSizePixel = 0; card.LayoutOrder = order; order += 1; card.ClipsDescendants = false; card.Parent = Scroll
@@ -4262,7 +4249,7 @@ local function loadSniperPanel()
 
     local descLabel = Instance.new("TextLabel")
     descLabel.Size = UDim2.new(1, -62, 0, 18); descLabel.Position = UDim2.new(0, 10, 0, 22)
-    descLabel.BackgroundTransparency = 1; descLabel.Text = "Instant Bypass Mode"; descLabel.TextColor3 = Colors.SubText
+    descLabel.BackgroundTransparency = 1; descLabel.Text = "Status: Idle"; descLabel.TextColor3 = Colors.SubText
     descLabel.Font = Enum.Font.Gotham; descLabel.TextSize = 9; descLabel.TextXAlignment = Enum.TextXAlignment.Left
     descLabel.TextYAlignment = Enum.TextYAlignment.Top; descLabel.TextWrapped = true; descLabel.ZIndex = 2; descLabel.Parent = card
 
@@ -4270,8 +4257,8 @@ local function loadSniperPanel()
     local toggle = Instance.new("TextButton")
     toggle.Size = UDim2.new(0, 24, 0, 24); toggle.AnchorPoint = Vector2.new(1, 0.5); toggle.Position = UDim2.new(1, -10, 0.5, 0)
     toggle.BackgroundColor3 = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
-    toggle.BorderSizePixel = 0; toggle.Text = enabled and "✓" or ""; toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
-    toggle.Font = Enum.Font.GothamBlack; toggle.TextSize = 16; toggle.AutoButtonColor = false; toggle.ZIndex = 5; toggle.Parent = card
+    toggle.BorderSizePixel = 0; toggle.Text = enabled and "[X]" or ""; toggle.TextColor3 = Color3.fromRGB(20, 20, 24)
+    toggle.Font = Enum.Font.GothamBlack; toggle.TextSize = 12; toggle.AutoButtonColor = false; toggle.ZIndex = 5; toggle.Parent = card
     Instance.new("UICorner", toggle).CornerRadius = UDim.new(0, 6)
     local toggleStroke = Instance.new("UIStroke", toggle); toggleStroke.Color = enabled and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     toggleStroke.Thickness = 1.25; toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; toggleStroke.Parent = toggle
@@ -4282,15 +4269,17 @@ local function loadSniperPanel()
         if isOn then
             local ok, err = startSnipe()
             if not ok then
-                descLabel.Text = "⚠ " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
-                descLabel.Text = "Instant Bypass Mode"; descLabel.TextColor3 = Colors.SubText; return
+                descLabel.Text = "Status: " .. err; descLabel.TextColor3 = Colors.Red; task.wait(2)
+                descLabel.Text = "Status: Idle"; descLabel.TextColor3 = Colors.SubText; return
             end
-            if DEBUG then print("[TOGGLE] Auto Snipe ON - INSTANT BYPASS") end
+            descLabel.Text = "Status: Active"
+            if DEBUG then print("SYSTEM | ON") end
         else
             stopSnipe()
-            if DEBUG then print("[TOGGLE] Auto Snipe OFF") end
+            descLabel.Text = "Status: Idle"
+            if DEBUG then print("SYSTEM | OFF") end
         end
-        toggle.Text = isOn and "✓" or ""
+        toggle.Text = isOn and "[X]" or ""
         toggle.BackgroundColor3 = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(38, 38, 46)
         toggleStroke.Color = isOn and Color3.fromRGB(246, 246, 250) or Color3.fromRGB(100, 100, 112)
     end)
@@ -4298,7 +4287,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v53.6 - INSTANT BYPASS MODE Loaded")
+print("SYSTEM | INITIALIZED")
 
 end
 InstallSnipe()
