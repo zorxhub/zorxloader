@@ -3506,7 +3506,7 @@ end)
 print("ZORX Hub - FULL FIX Loaded!")
 
 -- ============================================================
--- AUTO SNIPE v53.4 (FOKUS 1 TARGET + SMART QUEUE)
+-- AUTO SNIPE v53.5 (FOKUS 1 TARGET + SMART QUEUE + RARITY FIX)
 -- ============================================================
 local function InstallSnipe()
 
@@ -3519,14 +3519,14 @@ selectedZones = selectedZones or {}
 
 -- ===== PENGATURAN =====
 local DEBUG              = true
-local EGG_DELAY          = 1.2      -- Jeda antar hewan (biar server lepas lock)
-local STALE_AFTER        = 15.0     -- Antrean tahan lama (biar gak gampang basi)
+local EGG_DELAY          = 1.2
+local STALE_AFTER        = 15.0
 local WATCH_INTERVAL     = 0.2
 local ZONE_PROCESS_WAIT  = 2.0
-local RETRY_AFTER        = 10       
-local SHOT_COUNT         = 5        -- 5x tembak biar PASTI kena
-local SHOT_INTERVAL      = 0.08     -- Jeda antar tembakan
-local QUEUE_MAX          = 5        -- Maksimal 5 hewan di antrean (Anti-Numpuk)
+local RETRY_AFTER        = 4          -- ⬇️ dari 10 → 4 (biar gak lewat target)
+local SHOT_COUNT         = 5
+local SHOT_INTERVAL      = 0.08
+local QUEUE_MAX          = 5
 local SCAN_BURST_DELAYS  = {0, 0.08, 0.15, 0.25, 0.35, 0.5, 0.7, 0.9, 1.2, 1.5}
 
 -- ===== TELEPORT CONFIG =====
@@ -3539,7 +3539,7 @@ local noclipConnection   = nil
 local SNIPE = {
     active = false, remotes = nil, rarities = {},
     watchLoop = nil, spawnConn = nil, connectedSpawn = nil,
-    zoneProcessingUntil = 0
+    zoneProcessingUntil = 0, _filterVersion = 0
 }
 
 -- ============================================================
@@ -3674,21 +3674,37 @@ for zoneId, zone in pairs(ZONE_DATA) do
     end
 end
 
+-- ⭐ FIXED: prioritas exact → server → fuzzy (server jangan pernah dikalahkan fuzzy)
 local function getAnimalInfo(name, directRarity)
-    if name and type(name) == "string" and name ~= "" and name ~= "Unknown" then
-        local cName = cleanName(name)
-        if cName ~= "" then
-            local rar = ANIMAL_RARITY_MAP[cName]
-            local zone = ANIMAL_ZONE_MAP[cName]
-            if rar then return rar, zone end
-            local bestKey
-            for k in pairs(ANIMAL_RARITY_MAP) do
-                if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then bestKey = k end
-            end
-            if bestKey then return ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey] end
+    local cName = (type(name) == "string" and name ~= "" and name ~= "Unknown")
+                  and cleanName(name) or ""
+
+    -- 1) EXACT match dulu
+    if cName ~= "" and ANIMAL_RARITY_MAP[cName] then
+        return ANIMAL_RARITY_MAP[cName], ANIMAL_ZONE_MAP[cName]
+    end
+
+    -- 2) TRUST server kalau kirim rarity valid
+    if directRarity and type(directRarity) == "string" and directRarity ~= "" then
+        local norm = normalizeRarity(directRarity)
+        if norm ~= "Unknown" and norm ~= "" then
+            return norm, nil
         end
     end
-    if directRarity then return normalizeRarity(directRarity), nil end
+
+    -- 3) Fuzzy match cuma kalau dua-duanya gagal
+    if cName ~= "" then
+        local bestKey
+        for k in pairs(ANIMAL_RARITY_MAP) do
+            if cName:find(k, 1, true) and (not bestKey or #k > #bestKey) then
+                bestKey = k
+            end
+        end
+        if bestKey then
+            return ANIMAL_RARITY_MAP[bestKey], ANIMAL_ZONE_MAP[bestKey]
+        end
+    end
+
     return "Unknown", nil
 end
 
@@ -3720,14 +3736,21 @@ local function isRaritySelected(rar)
     return false
 end
 
+-- ⭐ FIXED: handle zoneId non-numerik (nama zona)
 local function isZoneSelected(zoneId)
     local hasZones = false
     for _, isSel in pairs(selectedZones) do if isSel then hasZones = true; break end end
     if not hasZones then return true end
     if zoneId == nil then return true end
-    local zoneName = ZONE_DATA[zoneId] and ZONE_DATA[zoneId].name
-    return (selectedZones["Zona " .. tostring(zoneId)] == true)
-        or (zoneName ~= nil and selectedZones[zoneName] == true)
+
+    local num = tonumber(zoneId)
+    if num then
+        local zoneName = ZONE_DATA[num] and ZONE_DATA[num].name
+        return (selectedZones["Zona " .. num] == true)
+            or (zoneName ~= nil and selectedZones[zoneName] == true)
+    end
+    -- zoneId berupa nama
+    return selectedZones[tostring(zoneId)] == true
 end
 
 -- ============================================================
@@ -3748,7 +3771,6 @@ task.spawn(function()
         if SNIPE.active and #firingQueue > 0 then
             local now = os.clock()
             if now - lastProcessTime >= EGG_DELAY then
-                -- Ambil 1 hewan terbaik dari antrean
                 local target = table.remove(firingQueue, 1)
                 local age = os.clock() - target.t
                 lastProcessTime = now
@@ -3759,7 +3781,6 @@ task.spawn(function()
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
 
                     if R and hrp then
-                        lastShot[target.id] = os.clock()
                         inQueue[target.id] = nil
 
                         if isNoclipActive and (hrp.Position - (TARGET_POS + Vector3.new(0, 3, 0))).Magnitude > 15 then
@@ -3769,11 +3790,13 @@ task.spawn(function()
                         if R.fx then pcall(function() R.fx:FireServer(hrp.Position) end) end
                         task.wait(0.08)
 
-                        -- Tembak 5x (Biar PASTI kena, gak ada yang skip)
                         for shotIdx = 1, SHOT_COUNT do
                             pcall(function() R.shoot:FireServer(target.id, true) end)
                             if shotIdx < SHOT_COUNT then task.wait(SHOT_INTERVAL) end
                         end
+
+                        -- ⭐ lastShot hanya di-set setelah tembakan sukses
+                        lastShot[target.id] = os.clock()
 
                         if DEBUG then
                             print(string.format("[SNIPE] ✓ %s x%d | Rarity: %s | Age: %.1fs | ID: %s",
@@ -3786,7 +3809,7 @@ task.spawn(function()
                     inQueue[target.id] = nil
                     if DEBUG then
                         local reason = (age > STALE_AFTER) and "Basi" or "Filter berubah"
-                        print(string.format("[SKIP] %s (%s)", tostring(target.name), reason))
+                        print(string.format("[SKIP] %s (%s) rar=%s zone=%s", tostring(target.name), reason, tostring(target.rarity), tostring(target.zoneId)))
                     end
                 end
             end
@@ -3796,6 +3819,7 @@ task.spawn(function()
 end)
 
 local function queueAnimal(id, name, directRarity, directZone)
+    if id == nil then return end
     if inQueue[id] then return end
     local last = lastShot[id]
     if last and os.clock() - last < RETRY_AFTER then return end
@@ -3822,14 +3846,11 @@ local function queueAnimal(id, name, directRarity, directZone)
         rank = RARITY_RANK[rar] or 0, t = now
     })
 
-    -- ⭐ SMART QUEUE: Urutkan berdasarkan Rank tertinggi
     table.sort(firingQueue, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end
         return a.t < b.t
     end)
 
-    -- ⭐ SMART QUEUE LIMIT: Maksimal 5 hewan. 
-    -- Jika antrean penuh, buang yang ranknya paling rendah (paling bawah)
     if #firingQueue > QUEUE_MAX then
         for i = #firingQueue, QUEUE_MAX + 1, -1 do
             local removed = table.remove(firingQueue, i)
@@ -3837,11 +3858,16 @@ local function queueAnimal(id, name, directRarity, directZone)
             if DEBUG then print(string.format("[QUEUE] Penuh! Buang rank rendah: %s", tostring(removed.name))) end
         end
     end
+
+    if DEBUG then
+        print(string.format("[QUEUE] %s | rar=%s | zone=%s | id=%s", tostring(name), tostring(rar), tostring(zoneId), tostring(id)))
+    end
 end
 
 -- ============================================================
 -- LISTENER SPAWN
 -- ============================================================
+-- ⭐ FIXED: dukung string ID non-numerik & positional args
 local function extractAnimals(v, depth)
     if type(v) ~= "table" or depth > 4 then return end
     local id = v.Id or v.id or v.ID or v.uid or v.UID
@@ -3849,14 +3875,22 @@ local function extractAnimals(v, depth)
     local rarity = v.Rarity or v.rarity or v.RarityName
     local zone = v.Zone or v.zone or v.ZoneId or v.zoneId or v.ZoneName
 
-    if type(v[1]) == "number" or type(v[1]) == "string" then
-        local n = tonumber(v[1])
-        if n then
-            id = id or v[1]
-            name = name or v[2]
-            rarity = rarity or v[3]
-            zone = zone or v[4]
-        end
+    -- Positional args: {id, name, rarity, zone}
+    if type(v[1]) == "number" then
+        id     = id     or v[1]
+        name   = name   or v[2]
+        rarity = rarity or v[3]
+        zone   = zone   or v[4]
+    elseif type(v[1]) == "string" and type(v[2]) == "string" then
+        -- String ID (UUID): terima selama arg ke-2 juga string
+        id     = id     or v[1]
+        name   = name   or v[2]
+        rarity = rarity or v[3]
+        zone   = zone   or v[4]
+    elseif type(v[1]) == "string" and not v[2] then
+        -- Fallback: cuma nama tanpa ID
+        name   = name   or v[1]
+        rarity = rarity or v[3]
     end
 
     if id ~= nil and (type(name) == "string" or type(rarity) == "string") then
@@ -4200,6 +4234,8 @@ local function loadSniperPanel()
 
                 item.MouseButton1Click:Connect(function()
                     SNIPE.rarities[rar] = not SNIPE.rarities[rar] or nil
+                    -- ⭐ bump filter version agar queue lama tidak "nyelip"
+                    SNIPE._filterVersion = (SNIPE._filterVersion or 0) + 1
                     updateRarityDisplay()
                     for _, btn in ipairs(cachedRarityButtons) do
                         applyRarityStyle(btn, btn:GetAttribute("RarityName"))
@@ -4295,7 +4331,7 @@ local function loadSniperPanel()
 end
 
 createSidebarButton("Snipers", 1, "125576268370681", loadSniperPanel)
-print("[SNIPE] v53.4 - FOKUS 1 TARGET Loaded")
+print("[SNIPE] v53.5 - RARITY FIX Loaded")
 
 end
 InstallSnipe()
